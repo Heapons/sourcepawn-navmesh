@@ -1,12 +1,13 @@
 // Huge huge HUGE props and credits to Anthony Iacono (pimpinjuice) and his Nav-file parser code,
 // which can be found here: https://github.com/AnthonyIacono/War3SourceV2/tree/master/Nav
+// Additional credits to the TF2C team for providing information about the TF2C nav file format.
 
 #include <sourcemod>
 #include <sdktools>
 #include <profiler>
 #include <navmesh>
 
-#define PLUGIN_VERSION "1.0.6b"
+#define PLUGIN_VERSION "1.1.0"
 
 public Plugin myinfo = 
 {
@@ -67,6 +68,8 @@ enum
 	NavMeshArea_InheritVisibilityFrom,
 	NavMeshArea_EarliestOccupyTimeFirstTeam,
 	NavMeshArea_EarliestOccupyTimeSecondTeam,
+	NavMeshArea_EarliestOccupyTimeThirdTeam,
+	NavMeshArea_EarliestOccupyTimeFourthTeam,
 	NavMeshArea_Blocked,
 	
 // 	A* pathfinding
@@ -83,6 +86,7 @@ enum
 	NavMeshArea_NearSearchMarker,
 	
 	TFNavArea_AttributeFlags,
+	TFNavArea_AttributeFlagsHigh,
 
 	CSNavArea_ApproachInfoStartIndex,
 	CSNavArea_ApproachInfoEndIndex,
@@ -222,6 +226,101 @@ float g_flNavMeshExtentHigh[2] = { LowExtent, LowExtent };
 
 bool g_bNavMeshBuilt = false;
 
+char g_sGameDir[64];
+
+#define TF2C_MAGIC 0x43324654
+
+bool g_bTF2Classified;
+bool g_bLegacyTF2C;
+
+// Legacy TF2C
+static const int g_LegacyTF2CNavAttributeRemapLow[40] = {
+	0x00000001,	// bit 0  -> TF_NAV_BLOCKED
+	0x40000000,	// bit 1  -> TF_NAV_UNBLOCKABLE
+	0x00000002,	// bit 2  -> TF_NAV_SPAWN_ROOM_RED
+	0x00000004,	// bit 3  -> TF_NAV_SPAWN_ROOM_BLUE
+	0x00000000,	// bit 4  -> TF_NAV_SPAWN_ROOM_GREEN (high)
+	0x00000000,	// bit 5  -> TF_NAV_SPAWN_ROOM_YELLOW (high)
+	0x00000008,	// bit 6  -> TF_NAV_SPAWN_ROOM_EXIT
+	0x02000000,	// bit 7  -> TF_NAV_NO_SPAWNING
+	0x00000010,	// bit 8  -> TF_NAV_HAS_AMMO
+	0x00000020,	// bit 9  -> TF_NAV_HAS_HEALTH
+	0x00000040,	// bit 10 -> TF_NAV_CONTROL_POINT
+	0x00200000,	// bit 11 -> TF_NAV_SNIPER_SPOT
+	0x00400000,	// bit 12 -> TF_NAV_SENTRY_SPOT
+	0x04000000,	// bit 13 -> TF_NAV_RESCUE_CLOSET
+	0x08000000,	// bit 14 -> TF_NAV_BOMB_CAN_DROP_HERE
+	0x00000000,	// bit 15 -> unused
+	0x00000100,	// bit 16 -> TF_NAV_RED_SENTRY_DANGER
+	0x00000080,	// bit 17 -> TF_NAV_BLUE_SENTRY_DANGER
+	0x00000000,	// bit 18 -> TF_NAV_GREEN_SENTRY_DANGER (high)
+	0x00000000,	// bit 19 -> TF_NAV_YELLOW_SENTRY_DANGER (high)
+	0x00001000,	// bit 20 -> TF_NAV_RED_SETUP_GATE
+	0x00000800,	// bit 21 -> TF_NAV_BLUE_SETUP_GATE
+	0x00000000,	// bit 22 -> no green setup gate
+	0x00000000,	// bit 23 -> no yellow setup gate
+	0x00010000,	// bit 24 -> TF_NAV_RED_ONE_WAY_DOOR
+	0x00008000,	// bit 25 -> TF_NAV_BLUE_ONE_WAY_DOOR
+	0x00000000,	// bit 26 -> TF_NAV_GREEN_ONE_WAY_DOOR (high)
+	0x00000000,	// bit 27 -> TF_NAV_YELLOW_ONE_WAY_DOOR (high)
+	0x10000000,	// bit 28 -> TF_NAV_DOOR_NEVER_BLOCKS
+	0x20000000,	// bit 29 -> TF_NAV_DOOR_ALWAYS_BLOCKS
+	0x00002000,	// bit 30 -> TF_NAV_BLOCKED_AFTER_POINT_CAPTURE
+	0x00004000,	// bit 31 -> TF_NAV_BLOCKED_UNTIL_POINT_CAPTURE
+	0x00020000,	// bit 32 -> TF_NAV_WITH_SECOND_POINT
+	0x00040000,	// bit 33 -> TF_NAV_WITH_THIRD_POINT
+	0x00080000,	// bit 34 -> TF_NAV_WITH_FOURTH_POINT
+	0x00100000,	// bit 35 -> TF_NAV_WITH_FIFTH_POINT
+	0x00000000,	// bit 36 -> RED_RR_VISUALIZER (unused)
+	0x00000000,	// bit 37 -> BLUE_RR_VISUALIZER (unused)
+	0x00000000,	// bit 38 -> GREEN_RR_VISUALIZER (unused)
+	0x00000000	// bit 39 -> YELLOW_RR_VISUALIZER (unused)
+};
+
+// Legacy TF2C
+static const int g_LegacyTF2CNavAttributeRemapHigh[40] = {
+	0x00000000,	// bit 0
+	0x00000000,	// bit 1
+	0x00000000,	// bit 2
+	0x00000000,	// bit 3
+	0x00000002,	// bit 4  -> TF_NAV_SPAWN_ROOM_GREEN (1 << 33)
+	0x00000010,	// bit 5  -> TF_NAV_SPAWN_ROOM_YELLOW (1 << 36)
+	0x00000000,	// bit 6
+	0x00000000,	// bit 7
+	0x00000000,	// bit 8
+	0x00000000,	// bit 9
+	0x00000000,	// bit 10
+	0x00000000,	// bit 11
+	0x00000000,	// bit 12
+	0x00000000,	// bit 13
+	0x00000000,	// bit 14
+	0x00000000,	// bit 15
+	0x00000000,	// bit 16
+	0x00000000,	// bit 17
+	0x00000008,	// bit 18 -> TF_NAV_GREEN_SENTRY_DANGER (1 << 35)
+	0x00000040,	// bit 19 -> TF_NAV_YELLOW_SENTRY_DANGER (1 << 38)
+	0x00000000,	// bit 20
+	0x00000000,	// bit 21
+	0x00000000,	// bit 22
+	0x00000000,	// bit 23
+	0x00000000,	// bit 24
+	0x00000000,	// bit 25
+	0x00000004,	// bit 26 -> TF_NAV_GREEN_ONE_WAY_DOOR (1 << 34)
+	0x00000020,	// bit 27 -> TF_NAV_YELLOW_ONE_WAY_DOOR (1 << 37)
+	0x00000000,	// bit 28
+	0x00000000,	// bit 29
+	0x00000000,	// bit 30
+	0x00000000,	// bit 31
+	0x00000000,	// bit 32
+	0x00000000,	// bit 33
+	0x00000000,	// bit 34
+	0x00000000,	// bit 35
+	0x00000000,	// bit 36
+	0x00000000,	// bit 37
+	0x00000000,	// bit 38
+	0x00000000	// bit 39
+};
+
 // For A* pathfinding.
 static int g_iNavMeshAreaOpenListIndex = -1;
 static int g_iNavMeshAreaOpenListTailIndex = -1;
@@ -246,9 +345,9 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("NavMesh_GetSubVersion", Native_NavMeshGetSubVersion);
 	CreateNative("NavMesh_GetSaveBSPSize", Native_NavMeshGetSaveBSPSize);
 	CreateNative("NavMesh_IsAnalyzed", Native_NavMeshIsAnalyzed);
-	//CreateNative("NavMesh_GetPlaces", Native_NavMeshGetPlaces);
-	//CreateNative("NavMesh_GetAreas", Native_NavMeshGetAreas);
-	//CreateNative("NavMesh_GetLadders", Native_NavMeshGetLadders);
+	CreateNative("NavMesh_GetPlaces", Native_NavMeshGetPlaces);
+	CreateNative("NavMesh_GetAreas", Native_NavMeshGetAreas);
+	CreateNative("NavMesh_GetLadders", Native_NavMeshGetLadders);
 	
 	CreateNative("NavMesh_CollectSurroundingAreas", Native_NavMeshCollectSurroundingAreas);
 	CreateNative("NavMesh_BuildPath", Native_NavMeshBuildPath);
@@ -271,37 +370,36 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("NavMeshArea_GetMasterMarker", Native_NavMeshAreaGetMasterMarker);
 	CreateNative("NavMeshArea_ChangeMasterMarker", Native_NavMeshAreaChangeMasterMarker);
 	
-	CreateNative("NavMeshArea_GetID", Native_NavMeshAreaGetID);
-	CreateNative("NavMeshArea_GetFlags", Native_NavMeshAreaGetFlags);
-	CreateNative("NavMeshArea_GetPlace", Native_NavMeshAreaGetPlace);
-	CreateNative("NavMeshArea_GetCenter", Native_NavMeshAreaGetCenter);
-	CreateNative("NavMeshArea_GetAdjacentList", Native_NavMeshAreaGetAdjacentList);
-	CreateNative("NavMeshArea_GetLadderList", Native_NavMeshAreaGetLadderList);
-	CreateNative("NavMeshArea_GetHidingSpots", Native_NavMeshAreaGetHidingSpots);
-	CreateNative("NavMeshArea_GetClosestPointOnArea", Native_NavMeshAreaGetClosestPointOnArea);
-	CreateNative("NavMeshArea_GetTotalCost", Native_NavMeshAreaGetTotalCost);
-	CreateNative("NavMeshArea_GetParent", Native_NavMeshAreaGetParent);
-	CreateNative("NavMeshArea_GetParentHow", Native_NavMeshAreaGetParentHow);
-	CreateNative("NavMeshArea_SetParent", Native_NavMeshAreaSetParent);
-	CreateNative("NavMeshArea_SetParentHow", Native_NavMeshAreaSetParentHow);
-	CreateNative("NavMeshArea_GetCostSoFar", Native_NavMeshAreaGetCostSoFar);
-	CreateNative("NavMeshArea_GetExtentLow", Native_NavMeshAreaGetExtentLow);
-	CreateNative("NavMeshArea_GetExtentHigh", Native_NavMeshAreaGetExtentHigh);
-	CreateNative("NavMeshArea_IsOverlappingPoint", Native_NavMeshAreaIsOverlappingPoint);
-	CreateNative("NavMeshArea_IsOverlappingArea", Native_NavMeshAreaIsOverlappingArea);
-	CreateNative("NavMeshArea_GetNECornerZ", Native_NavMeshAreaGetNECornerZ);
-	CreateNative("NavMeshArea_GetSWCornerZ", Native_NavMeshAreaGetSWCornerZ);
-	CreateNative("NavMeshArea_GetCorner", Native_NavMeshAreaGetCorner);
-	CreateNative("NavMeshArea_GetZ", Native_NavMeshAreaGetZ);
-	CreateNative("NavMeshArea_GetZFromXAndY", Native_NavMeshAreaGetZFromXAndY);
-	CreateNative("NavMeshArea_IsEdge", Native_NavMeshAreaIsEdge);
-	CreateNative("NavMeshArea_Contains", Native_NavMeshAreaContains);
-	CreateNative("NavMeshArea_GetRandomPoint", Native_NavMeshAreaGetRandomPoint);
-	CreateNative("NavMeshArea_IsConnected", Native_NavMeshAreaIsConnected);
-	CreateNative("NavMeshArea_ComputePortal", Native_NavMeshAreaComputePortal);
-	CreateNative("NavMeshArea_ComputeClosestPointInPortal", Native_NavMeshAreaComputeClosestPointInPortal);
-	CreateNative("NavMeshArea_ComputeDirection", Native_NavMeshAreaComputeDirection);
-	CreateNative("NavMeshArea_GetLightIntensity", Native_NavMeshAreaGetLightIntensity);
+	CreateNative("CNavArea.ID.get", Native_NavMeshAreaGetID);
+	CreateNative("CNavArea.Attributes.get", Native_NavMeshAreaGetFlags);
+	CreateNative("CNavArea.GetPlace", Native_NavMeshAreaGetPlace);
+	CreateNative("CNavArea.GetCenter", Native_NavMeshAreaGetCenter);
+	CreateNative("CNavArea.GetLadders", Native_CNavAreaGetLadders);
+	CreateNative("CNavArea.GetHidingSpots", Native_CNavAreaGetHidingSpots);
+	CreateNative("CNavArea.GetClosestPointOnArea", Native_NavMeshAreaGetClosestPointOnArea);
+	CreateNative("CNavArea.TotalCost.get", Native_NavMeshAreaGetTotalCost);
+	CreateNative("CNavArea.Parent.get", Native_NavMeshAreaGetParent);
+	CreateNative("CNavArea.Parent.set", Native_NavMeshAreaSetParent);
+	CreateNative("CNavArea.ParentHow.get", Native_NavMeshAreaGetParentHow);
+	CreateNative("CNavArea.ParentHow.set", Native_NavMeshAreaSetParentHow);
+	CreateNative("CNavArea.CostSoFar.get", Native_NavMeshAreaGetCostSoFar);
+	CreateNative("CNavArea.GetExtentLow", Native_NavMeshAreaGetExtentLow);
+	CreateNative("CNavArea.GetExtentHigh", Native_NavMeshAreaGetExtentHigh);
+	CreateNative("CNavArea.IsOverlappingPoint", Native_NavMeshAreaIsOverlappingPoint);
+	CreateNative("CNavArea.IsOverlappingArea", Native_NavMeshAreaIsOverlappingArea);
+	CreateNative("CNavArea.NECornerZ.get", Native_NavMeshAreaGetNECornerZ);
+	CreateNative("CNavArea.SWCornerZ.get", Native_NavMeshAreaGetSWCornerZ);
+	CreateNative("CNavArea.GetCorner", Native_NavMeshAreaGetCorner);
+	CreateNative("CNavArea.GetZ", Native_NavMeshAreaGetZ);
+	CreateNative("CNavArea.GetZFromXAndY", Native_NavMeshAreaGetZFromXAndY);
+	CreateNative("CNavArea.IsEdge", Native_NavMeshAreaIsEdge);
+	CreateNative("CNavArea.Contains", Native_NavMeshAreaContains);
+	CreateNative("CNavArea.GetRandomPoint", Native_NavMeshAreaGetRandomPoint);
+	CreateNative("CNavArea.IsConnected", Native_NavMeshAreaIsConnected);
+	CreateNative("CNavArea.ComputePortal", Native_NavMeshAreaComputePortal);
+	CreateNative("CNavArea.ComputeClosestPointInPortal", Native_NavMeshAreaComputeClosestPointInPortal);
+	CreateNative("CNavArea.ComputeDirection", Native_NavMeshAreaComputeDirection);
+	CreateNative("CNavArea.GetLightIntensity", Native_NavMeshAreaGetLightIntensity);
 	
 	CreateNative("CNavArea.GetAdjacentList", Native_NavMeshAreaGetAdjacentAreas);
 	CreateNative("CNavArea.GetIncomingConnections", Native_NavMeshAreaGetIncomingConnections);
@@ -330,12 +428,9 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("NavSpotOrder_GetHidingSpot", Native_NavSpotOrderGetHidingSpot);
 	CreateNative("NavSpotOrder_GetParametricDistance", Native_NavSpotOrderGetParametricDistance);
 
-	switch (GetEngineVersion())
+	EngineVersion engine = GetEngineVersion();
+	switch (engine)
 	{
-		case Engine_TF2:
-		{
-			CreateNative("CTFNavArea.AttributeFlags.get", Native_TFNavAreaGetAttributeFlags);
-		}
 		case Engine_CSGO, Engine_CSS:
 		{
 			CreateNative("CCSNavArea.GetApproachInfoList", Native_CSNavAreaGetApproachInfoList);
@@ -346,11 +441,41 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 			CreateNative("TerrorNavMesh.NavMaxViewDistance.get", Native_TerrorNavMeshGetNavMaxViewDistance);
 			CreateNative("TerrorNavArea.SpawnAttributes.get", Native_TerrorNavAreaGetSpawnAttributes);
 		}
+		default:
+		{
+			bool isTF2SDK = false;
+			if (engine == Engine_TF2 || (engine == Engine_SDK2013 && FileExists("resource/tf.ttf")))
+			{
+				g_IsTF2SDK = true;
+			}
+			else
+			{
+				KeyValues kv = new KeyValues("GameInfo");
+				if (kv.ImportFromFile("gameinfo.txt"))
+				{
+					kv.Rewind();
+					if (kv.JumpToKey("FileSystem") && kv.GetNum("DependsOnAppID") == 440)
+					{
+						g_IsTF2SDK = true;
+					}
+				}
+				delete kv;
+			}
+
+			if (isTF2SDK)
+			{
+				CreateNative("CTFNavArea.AttributeFlags.get", Native_TFNavAreaGetAttributeFlags);
+				CreateNative("CTFNavArea.AttributeFlagsHigh.get", Native_TFNavAreaGetAttributeFlagsHigh);
+			}
+		}
 	}
 }
 
 public void OnPluginStart()
 {
+	GetGameFolderName(g_sGameDir, sizeof(g_sGameDir));
+	g_bTF2Classified = strcmp(g_sGameDir, "tf2classified") == 0;
+	
 	g_hNavMeshPlaces = new ArrayList(256);
 	g_hNavMeshAreas = new ArrayList(NavMeshArea_MaxStats);
 	g_hNavMeshAreaConnections = new ArrayList(NavMeshConnection_MaxStats);
@@ -374,15 +499,16 @@ public void OnPluginStart()
 
 	g_hNavMeshPostLoadForward = new GlobalForward("OnNavMeshLoaded", ET_Ignore, Param_Cell);
 
-	switch (GetEngineVersion())
+	EngineVersion engine = GetEngineVersion();
+	switch (engine)
 	{
 		case Engine_CSGO, Engine_CSS:
 		{
 			g_hCSNavAreaApproachInfo = new ArrayList(sizeof(CCSNavArea_ApproachInfo));
 		}
-		case Engine_Left4Dead2:
-		{
-		}
+		//case Engine_Left4Dead2:
+		//{
+		//}
 	}
 }
 
@@ -429,15 +555,12 @@ stock float NavMeshAreaComputeAdjacentConnectionHeightChange(int iAreaIndex, int
 	
 	for (iNavDirection = 0; iNavDirection < NAV_DIR_COUNT; iNavDirection++)
 	{
-		ArrayStack hConnections = NavMeshAreaGetAdjacentList(iAreaIndex, iNavDirection);
-		if (hConnections == null) continue;
+		ArrayList hConnections = new ArrayList();
+		NavMeshAreaGetAdjacentList(hConnections, iAreaIndex, iNavDirection);
 		
-		while (!hConnections.Empty)
+		for (int i = 0; i < hConnections.Length; i++)
 		{
-			int iTempAreaIndex = -1;
-			PopStackCell(hConnections, iTempAreaIndex);
-			
-			if (iTempAreaIndex == iTargetAreaIndex)
+			if (hConnections.Get(i) == iTargetAreaIndex)
 			{
 				bFoundArea = true;
 				break;
@@ -461,21 +584,19 @@ stock float NavMeshAreaComputeAdjacentConnectionHeightChange(int iAreaIndex, int
 	return flOtherEdge[2] - flMyEdge[2];
 }
 
-ArrayStack NavMeshCollectSurroundingAreas(int iStartAreaIndex, float flTravelDistanceLimit=1500.0, float flMaxStepUpLimit=StepHeight, float flMaxDropDownLimit=100.0)
+void NavMeshCollectSurroundingAreas(ArrayList hNearAreasList, int iStartAreaIndex, float flTravelDistanceLimit=1500.0, float flMaxStepUpLimit=StepHeight, float flMaxDropDownLimit=100.0)
 {
 	if (!g_bNavMeshBuilt)
 	{
 		LogError("Could not search surrounding areas because the nav mesh does not exist!");
-		return null;
+		return;
 	}
 	
 	if (iStartAreaIndex == -1)
 	{
 		LogError("Could not search surrounding areas because the starting area does not exist!");
-		return null;
+		return;
 	}
-	
-	ArrayStack hNearAreasList = new ArrayStack();
 	
 	NavMeshAreaClearSearchLists();
 	
@@ -509,48 +630,44 @@ ArrayStack NavMeshCollectSurroundingAreas(int iStartAreaIndex, float flTravelDis
 		
 		for (int iNavDir = 0; iNavDir < NAV_DIR_COUNT; iNavDir++)
 		{
-			ArrayStack hConnections = NavMeshAreaGetAdjacentList(iAreaIndex, iNavDir);
-			if (hConnections != null)
+			ArrayList hConnections = new ArrayList();
+			NavMeshAreaGetAdjacentList(hConnections, iAreaIndex, iNavDir);
+			
+			for (int i = 0; i < hConnections.Length; i++)
 			{
-				while (!hConnections.Empty)
-				{
-					int iAdjacentAreaIndex = -1;
-					PopStackCell(hConnections, iAdjacentAreaIndex);
-					
-					if (view_as<bool>(g_hNavMeshAreas.Get(iAdjacentAreaIndex, NavMeshArea_Blocked))) continue;
-					
-					if (!NavMeshAreaIsMarked(iAdjacentAreaIndex))
-					{
-						g_hNavMeshAreas.Set(iAdjacentAreaIndex, 0, NavMeshArea_TotalCost);
-						g_hNavMeshAreas.Set(iAdjacentAreaIndex, iAreaIndex, NavMeshArea_Parent);
-						g_hNavMeshAreas.Set(iAdjacentAreaIndex, iNavDir, NavMeshArea_ParentHow);
-						
-						int iDistAlong = g_hNavMeshAreas.Get(iAreaIndex, NavMeshArea_CostSoFar);
-						
-						float flAdjacentAreaCenter[3]; 
-						float flAreaCenter[3];
-						NavMeshAreaGetCenter(iAreaIndex, flAreaCenter);
-						NavMeshAreaGetCenter(iAdjacentAreaIndex, flAdjacentAreaCenter);
-						
-						iDistAlong += RoundToFloor(GetVectorDistance(flAdjacentAreaCenter, flAreaCenter, true));
-						g_hNavMeshAreas.Set(iAdjacentAreaIndex, iDistAlong, NavMeshArea_CostSoFar);
-						NavMeshAreaAddToOpenList(iAdjacentAreaIndex);
-					}
-				}
+				int iAdjacentAreaIndex = hConnections.Get(i);
 				
-				delete hConnections;
+				if (view_as<bool>(g_hNavMeshAreas.Get(iAdjacentAreaIndex, NavMeshArea_Blocked))) continue;
+				
+				if (!NavMeshAreaIsMarked(iAdjacentAreaIndex))
+				{
+					g_hNavMeshAreas.Set(iAdjacentAreaIndex, 0, NavMeshArea_TotalCost);
+					g_hNavMeshAreas.Set(iAdjacentAreaIndex, iAreaIndex, NavMeshArea_Parent);
+					g_hNavMeshAreas.Set(iAdjacentAreaIndex, iNavDir, NavMeshArea_ParentHow);
+					
+					int iDistAlong = g_hNavMeshAreas.Get(iAreaIndex, NavMeshArea_CostSoFar);
+					
+					float flAdjacentAreaCenter[3]; 
+					float flAreaCenter[3];
+					NavMeshAreaGetCenter(iAreaIndex, flAreaCenter);
+					NavMeshAreaGetCenter(iAdjacentAreaIndex, flAdjacentAreaCenter);
+					
+					iDistAlong += RoundToFloor(GetVectorDistance(flAdjacentAreaCenter, flAreaCenter, true));
+					g_hNavMeshAreas.Set(iAdjacentAreaIndex, iDistAlong, NavMeshArea_CostSoFar);
+					NavMeshAreaAddToOpenList(iAdjacentAreaIndex);
+				}
 			}
+			
+			delete hConnections;
 		}
 	}
-	
-	return hNearAreasList;
 }
 
 bool NavMeshBuildPath(int iStartAreaIndex,
 	int iGoalAreaIndex,
 	const float flGoalPos[3],
 	Handle hCostFunctionPlugin,
-	NavPathCostFunctor iCostFunction,
+	Function iCostFunction,
 	any iCostData=0,
 	int &iClosestAreaIndex=-1,
 	float flMaxPathLength=0.0,
@@ -633,10 +750,11 @@ bool NavMeshBuildPath(int iStartAreaIndex,
 		int iSearchWhere = SEARCH_FLOOR;
 		int iSearchDir = NAV_DIR_NORTH;
 		
-		ArrayStack hFloorList = NavMeshAreaGetAdjacentList(iAreaIndex, iSearchDir);
+		ArrayList hFloorList = new ArrayList();
+		NavMeshAreaGetAdjacentList(hFloorList, iAreaIndex, iSearchDir);
 		
 		bool bLadderUp = true;
-		ArrayStack hLadderList = null;
+		ArrayList hLadderList = null;
 		int iLadderTopDir = 0;
 		
 		for (;;)
@@ -647,34 +765,37 @@ bool NavMeshBuildPath(int iStartAreaIndex,
 			
 			if (iSearchWhere == SEARCH_FLOOR)
 			{
-				if (hFloorList == null || hFloorList.Empty)
+				if (hFloorList.Length == 0)
 				{
 					iSearchDir++;
-					if (hFloorList != null) delete hFloorList;
+					delete hFloorList;
 					
 					if (iSearchDir == NAV_DIR_COUNT)
 					{
 						iSearchWhere = SEARCH_LADDERS;
 						
-						hLadderList = NavMeshAreaGetLadderList(iAreaIndex, NAV_LADDER_DIR_UP);
+						hLadderList = new ArrayList();
+						NavMeshAreaGetLadderList(hLadderList, iAreaIndex, NAV_LADDER_DIR_UP);
 						iLadderTopDir = 0;
 					}
 					else
 					{
-						hFloorList = NavMeshAreaGetAdjacentList(iAreaIndex, iSearchDir);
+						hFloorList = new ArrayList();
+						NavMeshAreaGetAdjacentList(hFloorList, iAreaIndex, iSearchDir);
 					}
 					
 					continue;
 				}
 				
-				PopStackCell(hFloorList, iNewAreaIndex);
+				iNewAreaIndex = hFloorList.Get(hFloorList.Length - 1);
+				hFloorList.Erase(hFloorList.Length - 1);
 				iNavTraverseHow = iSearchDir;
 			}
 			else if (iSearchWhere == SEARCH_LADDERS)
 			{
-				if (hLadderList == null || hLadderList.Empty)
+				if (hLadderList.Length == 0)
 				{
-					if (hLadderList != null) delete hLadderList;
+					delete hLadderList;
 					
 					if (!bLadderUp)
 					{
@@ -684,13 +805,15 @@ bool NavMeshBuildPath(int iStartAreaIndex,
 					else
 					{
 						bLadderUp = false;
-						hLadderList = NavMeshAreaGetLadderList(iAreaIndex, NAV_LADDER_DIR_DOWN);
+						hLadderList = new ArrayList();
+						NavMeshAreaGetLadderList(hLadderList, iAreaIndex, NAV_LADDER_DIR_DOWN);
 					}
 					
 					continue;
 				}
 				
-				PopStackCell(hLadderList, iLadderIndex);
+				iLadderIndex = hLadderList.Get(hLadderList.Length - 1);
+				hLadderList.Erase(hLadderList.Length - 1);
 				
 				if (bLadderUp)
 				{
@@ -1535,13 +1658,28 @@ bool NavMeshLoad(const char[] sMapName)
 			g_hNavMeshAreas.Set(iAreaIndex, iLadderConnectionsStartIndex, NavMeshArea_LadderConnectionsStartIndex);
 			g_hNavMeshAreas.Set(iAreaIndex, iLadderConnectionsEndIndex, NavMeshArea_LadderConnectionsEndIndex);
 			
-			float flEarliestOccupyTimeFirstTeam = 0.0;
-			float flEarliestOccupyTimeSecondTeam = 0.0;
-			ReadFileCell(hFile, view_as<int>(flEarliestOccupyTimeFirstTeam), FLOAT_BYTE_SIZE);
-			ReadFileCell(hFile, view_as<int>(flEarliestOccupyTimeSecondTeam), FLOAT_BYTE_SIZE);
+			int iMaxNavTeams = 2;
+			if (g_bTF2Classified && iNavSubVersion >= 256)
+			{
+				iMaxNavTeams = 4;
+			}
 			
-			g_hNavMeshAreas.Set(iAreaIndex, flEarliestOccupyTimeFirstTeam, NavMeshArea_EarliestOccupyTimeFirstTeam);
-			g_hNavMeshAreas.Set(iAreaIndex, flEarliestOccupyTimeSecondTeam, NavMeshArea_EarliestOccupyTimeSecondTeam);
+			float flEarliestOccupyTime[4];
+			for (int i = 0; i < iMaxNavTeams; i++)
+			{
+				ReadFileCell(hFile, view_as<int>(flEarliestOccupyTime[i]), FLOAT_BYTE_SIZE);
+			}
+			
+			// Zero out the unused teams.
+			for (int i = iMaxNavTeams; i < 4; i++)
+			{
+				flEarliestOccupyTime[i] = 0.0;
+			}
+			
+			g_hNavMeshAreas.Set(iAreaIndex, flEarliestOccupyTime[0], NavMeshArea_EarliestOccupyTimeFirstTeam);
+			g_hNavMeshAreas.Set(iAreaIndex, flEarliestOccupyTime[1], NavMeshArea_EarliestOccupyTimeSecondTeam);
+			g_hNavMeshAreas.Set(iAreaIndex, flEarliestOccupyTime[2], NavMeshArea_EarliestOccupyTimeThirdTeam);
+			g_hNavMeshAreas.Set(iAreaIndex, flEarliestOccupyTime[3], NavMeshArea_EarliestOccupyTimeFourthTeam);
 
 			float flNavCornerLightIntensityNW = 0.0;
 			float flNavCornerLightIntensityNE = 0.0;
@@ -1870,13 +2008,59 @@ int NavMeshLoadHidingSpot(File hFile, int iOwnerAreaIndex)
 	return iIndex;
 }
 
+stock void LegacyTF2CRemapFlags(int iLegacyLow, int iLegacyHigh, int &iNewLow, int &iNewHigh)
+{
+	iNewLow = 0;
+	iNewHigh = 0;
+	
+	for (int iBit = 0; iBit < 40; iBit++)
+	{
+		int iBitValue;
+		if (iBit < 32)
+		{
+			iBitValue = iLegacyLow & (1 << iBit);
+		}
+		else
+		{
+			iBitValue = iLegacyHigh & (1 << (iBit - 32));
+		}
+		
+		if (iBitValue)
+		{
+			iNewLow |= g_LegacyTF2CNavAttributeRemapLow[iBit];
+			iNewHigh |= g_LegacyTF2CNavAttributeRemapHigh[iBit];
+		}
+	}
+}
+
 // Loads game-specific custom data for the mesh before areas are parsed.
 bool NavMeshLoadCustomDataPreArea(File hFile, int iNavVersion, int iNavSubVersion)
 {
+	g_bLegacyTF2C = false;
+	
 	switch (GetEngineVersion())
 	{
 		// Insert other game-specific data stored in the mesh here.
 
+		case Engine_SDK2013, Engine_HL2DM:
+		{
+			if (g_bTF2Classified)
+			{
+				int iTF2CMagic = 0;
+				ReadFileCell(hFile, iTF2CMagic, UNSIGNED_INT_BYTE_SIZE);
+				
+				if (iTF2CMagic == TF2C_MAGIC)
+				{
+					g_bLegacyTF2C = true;
+					LogMessage("Using legacy TF2C nav file...");
+				}
+				else
+				{
+					g_bLegacyTF2C = false;
+					FileSeek(hFile, -UNSIGNED_INT_BYTE_SIZE, SEEK_CUR);
+				}
+			}
+		}
 		case Engine_Left4Dead2:
 		{
 			if (7 < iNavSubVersion)
@@ -1918,10 +2102,32 @@ bool NavMeshLoadAreaCustomData(File hFile, int iAreaIndex, int iNavVersion, int 
 
 		case Engine_TF2:
 		{
-			int attributeFlags;
-			ReadFileCell(hFile, attributeFlags, UNSIGNED_INT_BYTE_SIZE);
-
+			int attributeFlags = 0;
+			int attributeFlagsHigh = 0;
+			
+			if (g_bTF2Classified && iNavSubVersion >= 256)
+			{
+				// TF2C stores the attribute flags as a 64-bit value.
+				ReadFileCell(hFile, attributeFlags, UNSIGNED_INT_BYTE_SIZE);
+				ReadFileCell(hFile, attributeFlagsHigh, UNSIGNED_INT_BYTE_SIZE);
+				
+				if (g_bLegacyTF2C)
+				{
+					// Remap the legacy TF2C bit layout into the new one.
+					int iNewLow = 0;
+					int iNewHigh = 0;
+					LegacyTF2CRemapFlags(attributeFlags, attributeFlagsHigh, iNewLow, iNewHigh);
+					attributeFlags = iNewLow;
+					attributeFlagsHigh = iNewHigh;
+				}
+			}
+			else
+			{
+				ReadFileCell(hFile, attributeFlags, UNSIGNED_INT_BYTE_SIZE);
+			}
+			
 			g_hNavMeshAreas.Set(iAreaIndex, attributeFlags, TFNavArea_AttributeFlags);
+			g_hNavMeshAreas.Set(iAreaIndex, attributeFlagsHigh, TFNavArea_AttributeFlagsHigh);
 		}
 		case Engine_CSGO, Engine_CSS:
 		{
@@ -2422,22 +2628,18 @@ stock int NavMeshWorldToGridY(float flWY)
 	return y;
 }
 
-stock ArrayStack NavMeshGridGetAreas(x, y)
+stock void NavMeshGridGetAreas(ArrayList hList, int x, int y)
 {
 	int iGridIndex = x + y * g_iNavMeshGridSizeX;
 	int iListStartIndex = g_hNavMeshGrid.Get(iGridIndex, NavMeshGrid_ListStartIndex);
 	int iListEndIndex = g_hNavMeshGrid.Get(iGridIndex, NavMeshGrid_ListEndIndex);
 	
-	if (iListStartIndex == -1) return null;
-	
-	ArrayStack hStack = new ArrayStack();
+	if (iListStartIndex == -1) return;
 	
 	for (int i = iListStartIndex; i <= iListEndIndex; i++)
 	{
-		hStack.Push(g_hNavMeshGridLists.Get(i, NavMeshGridList_AreaIndex));
+		hList.Push(g_hNavMeshGridLists.Get(i, NavMeshGridList_AreaIndex));
 	}
-	
-	return hStack;
 }
 
 stock int NavMeshGetNearestArea(float flPos[3], bool bAnyZ=false, float flMaxDist=10000.0, bool bCheckLOS=false, bool bCheckGround=true, int iTeam=-2)
@@ -2501,13 +2703,14 @@ stock int NavMeshGetNearestArea(float flPos[3], bool bAnyZ=false, float flMaxDis
 					continue;
 				}
 				
-				ArrayStack hAreas = NavMeshGridGetAreas(x, y);
+				ArrayList hAreas = new ArrayList();
+				NavMeshGridGetAreas(hAreas, x, y);
+				
 				if (hAreas != null)
 				{
-					while (!hAreas.Empty)
+					for (int i = 0; i < hAreas.Length; i++)
 					{
-						int iAreaIndex = -1;
-						PopStackCell(hAreas, iAreaIndex);
+						int iAreaIndex = hAreas.Get(i);
 						
 						int iAreaNearSearchMarker = g_hNavMeshAreas.Get(iAreaIndex, NavMeshArea_NearSearchMarker);
 						if (iAreaNearSearchMarker == iSearchMarker) continue;
@@ -2719,85 +2922,70 @@ stock void NavMeshAreaGetRandomPoint(int iAreaIndex, float buffer[3])
 	buffer[2] = NavMeshAreaGetZ(iAreaIndex, buffer);
 }
 
-stock ArrayStack NavMeshAreaGetAdjacentList(int iAreaIndex, int iNavDirection)
+stock void NavMeshAreaGetAdjacentList(ArrayList hList, int iAreaIndex, int iNavDirection)
 {
-	if (!g_bNavMeshBuilt) return null;
+	if (!g_bNavMeshBuilt) return;
 	
 	int iConnectionsStartIndex = g_hNavMeshAreas.Get(iAreaIndex, NavMeshArea_ConnectionsStartIndex);
-	if (iConnectionsStartIndex == -1) return null;
+	if (iConnectionsStartIndex == -1) return;
 	
 	int iConnectionsEndIndex = g_hNavMeshAreas.Get(iAreaIndex, NavMeshArea_ConnectionsEndIndex);
-	
-	ArrayStack hStack = new ArrayStack();
 	
 	for (int i = iConnectionsStartIndex; i <= iConnectionsEndIndex; i++)
 	{
 		if (g_hNavMeshAreaConnections.Get(i, NavMeshConnection_Direction) == iNavDirection)
 		{
-			hStack.Push(g_hNavMeshAreaConnections.Get(i, NavMeshConnection_AreaIndex));
+			hList.Push(g_hNavMeshAreaConnections.Get(i, NavMeshConnection_AreaIndex));
 		}
 	}
-	
-	return hStack;
 }
 
-stock ArrayStack NavMeshAreaGetIncomingConnectionsList(int iAreaIndex, int iNavDirection)
+stock void NavMeshAreaGetIncomingConnectionsList(ArrayList hList, int iAreaIndex, int iNavDirection)
 {
-	if (!g_bNavMeshBuilt) return null;
+	if (!g_bNavMeshBuilt) return;
 	
 	int iConnectionsStartIndex = g_hNavMeshAreas.Get(iAreaIndex, NavMeshArea_IncomingConnectionsStartIndex);
-	if (iConnectionsStartIndex == -1) return null;
+	if (iConnectionsStartIndex == -1) return;
 	
 	int iConnectionsEndIndex = g_hNavMeshAreas.Get(iAreaIndex, NavMeshArea_IncomingConnectionsEndIndex);
-	
-	ArrayStack hStack = new ArrayStack();
 	
 	for (int i = iConnectionsStartIndex; i <= iConnectionsEndIndex; i++)
 	{
 		if (g_hNavMeshAreaIncomingConnections.Get(i, NavMeshConnection_Direction) == iNavDirection)
 		{
-			hStack.Push(g_hNavMeshAreaIncomingConnections.Get(i, NavMeshConnection_AreaIndex));
+			hList.Push(g_hNavMeshAreaIncomingConnections.Get(i, NavMeshConnection_AreaIndex));
 		}
 	}
-	
-	return hStack;
 }
 
-stock ArrayStack NavMeshAreaGetLadderList(int iAreaIndex, int iLadderDir)
+stock void NavMeshAreaGetLadderList(ArrayList hList, int iAreaIndex, int iLadderDir)
 {
-	if (!g_bNavMeshBuilt) return null;
+	if (!g_bNavMeshBuilt) return;
 	
 	int iLadderConnectionsStartIndex = g_hNavMeshAreas.Get(iAreaIndex, NavMeshArea_LadderConnectionsStartIndex);
-	if (iLadderConnectionsStartIndex == -1) return null;
+	if (iLadderConnectionsStartIndex == -1) return;
 	
 	int iLadderConnectionsEndIndex = g_hNavMeshAreas.Get(iAreaIndex, NavMeshArea_LadderConnectionsEndIndex);
-	
-	ArrayStack hStack = new ArrayStack();
 	
 	for (int i = iLadderConnectionsStartIndex; i <= iLadderConnectionsEndIndex; i++)
 	{
 		if (g_hNavMeshAreaLadderConnections.Get(i, NavMeshLadderConnection_Direction) == iLadderDir)
 		{
-			hStack.Push(g_hNavMeshAreaLadderConnections.Get(i, NavMeshLadderConnection_LadderIndex));
+			hList.Push(g_hNavMeshAreaLadderConnections.Get(i, NavMeshLadderConnection_LadderIndex));
 		}
 	}
-	
-	return hStack;
 }
 
-stock ArrayStack NavMeshAreaGetHidingSpots(int iAreaIndex)
+stock void NavMeshAreaGetHidingSpots(ArrayList hList, int iAreaIndex)
 {
-	if (!g_bNavMeshBuilt) return null;
+	if (!g_bNavMeshBuilt) return;
 	
 	int startIndex = g_hNavMeshAreas.Get(iAreaIndex, NavMeshArea_HidingSpotsStartIndex);
-	if (startIndex == -1) return null;
+	if (startIndex == -1) return;
 	
 	int endIndex = g_hNavMeshAreas.Get(iAreaIndex, NavMeshArea_HidingSpotsEndIndex);
 	
-	ArrayStack hStack = new ArrayStack();
-	for (int i = startIndex; i <= endIndex; i++) hStack.Push(i);
-	
-	return hStack;
+	for (int i = startIndex; i <= endIndex; i++) hList.Push(i);
 }
 
 stock int NavMeshAreaGetTotalCost(int iAreaIndex)
@@ -3350,7 +3538,8 @@ stock int NavMeshGetArea(const float flPos[3], float flBeneathLimit=120.0)
 	int x = NavMeshWorldToGridX(flPos[0]);
 	int y = NavMeshWorldToGridY(flPos[1]);
 	
-	ArrayStack hAreas = NavMeshGridGetAreas(x, y);
+	ArrayList hAreas = new ArrayList();
+	NavMeshGridGetAreas(hAreas, x, y);
 	
 	int iUseAreaIndex = -1;
 	float flUseZ = -99999999.9;
@@ -3361,10 +3550,9 @@ stock int NavMeshGetArea(const float flPos[3], float flBeneathLimit=120.0)
 	
 	if (hAreas != null)
 	{
-		while (!hAreas.Empty)
+		for (int i = 0; i < hAreas.Length; i++)
 		{
-			int iAreaIndex = -1;
-			PopStackCell(hAreas, iAreaIndex);
+			int iAreaIndex = hAreas.Get(i);
 			
 			if (NavMeshAreaIsOverlappingPoint(iAreaIndex, flTestPos, 0.0))
 			{
@@ -3472,19 +3660,16 @@ stock int NavSpotEncounterGetToDirection(int spotEncounterIndex)
 	return g_hNavMeshAreaEncounterPaths.Get(spotEncounterIndex, NavMeshEncounterPath_ToDirection);
 }
 
-stock ArrayStack NavSpotEncounterGetSpots(int spotEncounterIndex)
+stock void NavSpotEncounterGetSpots(ArrayList buffer, int spotEncounterIndex)
 {
 	int startIndex = g_hNavMeshAreaEncounterPaths.Get(spotEncounterIndex, NavMeshEncounterPath_SpotsStartIndex);
-	if (startIndex == -1) return null;
+	if (startIndex == -1) return;
 	
-	ArrayStack buffer = new ArrayStack();
 	int endIndex = g_hNavMeshAreaEncounterPaths.Get(spotEncounterIndex, NavMeshEncounterPath_SpotsEndIndex);
 	for (int i = startIndex; i <= endIndex; i++)
 	{
 		buffer.Push(i);
 	}
-	
-	return buffer;
 }
 
 stock int NavSpotOrderGetHidingSpot(int spotOrderIndex)
@@ -3610,20 +3795,8 @@ public int Native_NavMeshGetLadders(Handle plugin, int numParams)
 
 public int Native_NavMeshCollectSurroundingAreas(Handle plugin, int numParams)
 {
-	ArrayStack hTarget = view_as<ArrayStack>(GetNativeCell(1));
-	ArrayStack hDummy = NavMeshCollectSurroundingAreas(view_as<int>(GetNativeCell(2)), view_as<float>(GetNativeCell(3)), view_as<float>(GetNativeCell(4)), view_as<float>(GetNativeCell(5)));
-	
-	if (hDummy != null)
-	{
-		while (!IsStackEmpty(hDummy))
-		{
-			int iAreaIndex = -1;
-			PopStackCell(hDummy, iAreaIndex);
-			hTarget.Push(iAreaIndex);
-		}
-		
-		delete hDummy;
-	}
+	ArrayList hTarget = view_as<ArrayList>(GetNativeCell(1));
+	NavMeshCollectSurroundingAreas(hTarget, view_as<int>(GetNativeCell(2)), view_as<float>(GetNativeCell(3)), view_as<float>(GetNativeCell(4)), view_as<float>(GetNativeCell(5)));
 }
 
 public int Native_NavMeshBuildPath(Handle plugin, int numParams)
@@ -3637,7 +3810,7 @@ public int Native_NavMeshBuildPath(Handle plugin, int numParams)
 		view_as<int>(GetNativeCell(2)), 
 		flGoalPos,
 		plugin,
-		view_as<NavPathCostFunctor>(GetNativeFunction(4)),
+		GetNativeFunction(4),
 		GetNativeCell(5),
 		iClosestIndex,
 		view_as<float>(GetNativeCell(7)),
@@ -3685,20 +3858,8 @@ public int Native_NavMeshWorldToGridY(Handle plugin, int numParams)
 
 public int Native_NavMeshGridGetAreas(Handle plugin, int numParams)
 {
-	ArrayStack hTarget = view_as<ArrayStack>(GetNativeCell(1));
-	ArrayStack hDummy = NavMeshGridGetAreas(GetNativeCell(2), GetNativeCell(3));
-	
-	if (hDummy != null)
-	{
-		while (!hDummy.Empty)
-		{
-			int iAreaIndex = -1;
-			PopStackCell(hDummy, iAreaIndex);
-			hTarget.Push(iAreaIndex);
-		}
-		
-		delete hDummy;
-	}
+	ArrayList hTarget = view_as<ArrayList>(GetNativeCell(1));
+	NavMeshGridGetAreas(hTarget, GetNativeCell(2), GetNativeCell(3));
 }
 
 public int Native_NavMeshGetGridSizeX(Handle plugin, int numParams)
@@ -3776,24 +3937,6 @@ public int Native_NavMeshAreaGetCenter(Handle plugin, int numParams)
 	return false;
 }
 
-public int Native_NavMeshAreaGetAdjacentList(Handle plugin, int numParams)
-{
-	ArrayStack hTarget = view_as<ArrayStack>(GetNativeCell(1));
-	ArrayStack hDummy = NavMeshAreaGetAdjacentList(GetNativeCell(2), GetNativeCell(3));
-	
-	if (hDummy != null)
-	{
-		while (!hDummy.Empty)
-		{
-			new iAreaIndex = -1;
-			PopStackCell(hDummy, iAreaIndex);
-			hTarget.Push(iAreaIndex);
-		}
-		
-		delete hDummy;
-	}
-}
-
 public int Native_NavMeshAreaGetAdjacentAreas(Handle plugin, int numParams)
 {
 	int iAreaIndex = GetNativeCell(1);
@@ -3801,7 +3944,7 @@ public int Native_NavMeshAreaGetAdjacentAreas(Handle plugin, int numParams)
 	ArrayList hTarget = view_as<ArrayList>(GetNativeCell(3));
 
 	int iConnectionsStartIndex = g_hNavMeshAreas.Get(iAreaIndex, NavMeshArea_ConnectionsStartIndex);
-	if (iConnectionsStartIndex == -1) return;
+	if (iConnectionsStartIndex == -1) return 0;
 	
 	int iConnectionsEndIndex = g_hNavMeshAreas.Get(iAreaIndex, NavMeshArea_ConnectionsEndIndex);
 	
@@ -3816,6 +3959,8 @@ public int Native_NavMeshAreaGetAdjacentAreas(Handle plugin, int numParams)
 		
 		hTarget.Push(iToAreaIndex);
 	}
+	
+	return 0;
 }
 
 public int Native_NavMeshAreaGetIncomingConnections(Handle plugin, int numParams)
@@ -3825,7 +3970,7 @@ public int Native_NavMeshAreaGetIncomingConnections(Handle plugin, int numParams
 	ArrayList hTarget = view_as<ArrayList>(GetNativeCell(3));
 
 	int iConnectionsStartIndex = g_hNavMeshAreas.Get(iAreaIndex, NavMeshArea_IncomingConnectionsStartIndex);
-	if (iConnectionsStartIndex == -1) return;
+	if (iConnectionsStartIndex == -1) return 0;
 	
 	int iConnectionsEndIndex = g_hNavMeshAreas.Get(iAreaIndex, NavMeshArea_IncomingConnectionsEndIndex);
 	
@@ -3840,42 +3985,20 @@ public int Native_NavMeshAreaGetIncomingConnections(Handle plugin, int numParams
 		
 		hTarget.Push(iFromAreaIndex);
 	}
+	
+	return 0;
 }
 
-public int Native_NavMeshAreaGetLadderList(Handle plugin, int numParams)
+public int Native_CNavAreaGetLadders(Handle plugin, int numParams)
 {
-	ArrayStack hTarget = view_as<ArrayStack>(GetNativeCell(1));
-	ArrayStack hDummy = NavMeshAreaGetLadderList(GetNativeCell(2), GetNativeCell(3));
-	
-	if (hDummy != null)
-	{
-		while (!IsStackEmpty(hDummy))
-		{
-			int iAreaIndex = -1;
-			PopStackCell(hDummy, iAreaIndex);
-			PushStackCell(hTarget, iAreaIndex);
-		}
-		
-		delete hDummy;
-	}
+	ArrayList hTarget = view_as<ArrayList>(GetNativeCell(3));
+	NavMeshAreaGetLadderList(hTarget, GetNativeCell(1), GetNativeCell(2));
 }
 
-public int Native_NavMeshAreaGetHidingSpots(Handle plugin, int numParams)
+public int Native_CNavAreaGetHidingSpots(Handle plugin, int numParams)
 {
-	ArrayStack hTarget = view_as<ArrayStack>(GetNativeCell(1));
-	ArrayStack hDummy = NavMeshAreaGetHidingSpots(GetNativeCell(2));
-	
-	if (hDummy != null)
-	{
-		while (!IsStackEmpty(hDummy))
-		{
-			int iAreaIndex = -1;
-			PopStackCell(hDummy, iAreaIndex);
-			PushStackCell(hTarget, iAreaIndex);
-		}
-		
-		delete hDummy;
-	}
+	ArrayList hTarget = view_as<ArrayList>(GetNativeCell(2));
+	NavMeshAreaGetHidingSpots(hTarget, GetNativeCell(1));
 }
 
 public int Native_NavMeshAreaGetTotalCost(Handle plugin, int numParams)
@@ -4161,18 +4284,8 @@ public int Native_NavSpotEncounterGetToDirection(Handle plugin, int numParams)
 
 public int Native_NavSpotEncounterGetSpots(Handle plugin, int numParams)
 {
-	ArrayStack buffer = view_as<ArrayStack>(GetNativeCell(2));
-	ArrayStack dummy = NavSpotEncounterGetSpots(GetNativeCell(1));
-	if (dummy != null)
-	{
-		while (!dummy.Empty)
-		{
-			int val;
-			PopStackCell(dummy, val);
-			buffer.Push(val);
-		}
-		delete dummy;
-	}
+	ArrayList buffer = view_as<ArrayList>(GetNativeCell(2));
+	NavSpotEncounterGetSpots(buffer, GetNativeCell(1));
 }
 
 public int Native_NavSpotOrderGetHidingSpot(Handle plugin, int numParams)
@@ -4191,16 +4304,22 @@ public int Native_TFNavAreaGetAttributeFlags(Handle plugin, int numParams)
 	return g_hNavMeshAreas.Get(GetNativeCell(1), TFNavArea_AttributeFlags);
 }
 
+public int Native_TFNavAreaGetAttributeFlagsHigh(Handle plugin, int numParams)
+{
+	if (!g_bNavMeshBuilt) return 0;
+	return g_hNavMeshAreas.Get(GetNativeCell(1), TFNavArea_AttributeFlagsHigh);
+}
+
 public int Native_CSNavAreaGetApproachInfoList(Handle plugin, int numParams)
 {
-	if (!g_bNavMeshBuilt) return;
+	if (!g_bNavMeshBuilt) return 0;
 
 	int areaIndex = GetNativeCell(1);
 	ArrayList buffer = view_as<ArrayList>(GetNativeCell(2));
 	
 	int startIndex = g_hNavMeshAreas.Get(areaIndex, CSNavArea_ApproachInfoStartIndex);
 	if ( startIndex == -1 )
-		return;
+		return 0;
 	
 	int endIndex = g_hNavMeshAreas.Get(areaIndex, CSNavArea_ApproachInfoEndIndex);
 	for (int i = startIndex; i <= endIndex; i++)
@@ -4209,6 +4328,8 @@ public int Native_CSNavAreaGetApproachInfoList(Handle plugin, int numParams)
 		g_hCSNavAreaApproachInfo.GetArray( i, approachInfo, sizeof(approachInfo) );
 		buffer.PushArray(approachInfo, sizeof(approachInfo));
 	}
+	
+	return 0;
 }
 
 public int Native_TerrorNavMeshGetZombiePopulation(Handle plugin, int numParams)
@@ -4218,7 +4339,7 @@ public int Native_TerrorNavMeshGetZombiePopulation(Handle plugin, int numParams)
 
 public int Native_TerrorNavMeshGetNavMaxViewDistance(Handle plugin, int numParams)
 {
-	return g_TerrorNavMeshNavMaxViewDistance;
+	return view_as<int>(g_TerrorNavMeshNavMaxViewDistance);
 }
 
 public int Native_TerrorNavAreaGetSpawnAttributes(Handle plugin, int numParams)

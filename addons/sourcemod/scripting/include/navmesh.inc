@@ -97,6 +97,12 @@ native int NavMesh_GetSaveBSPSize();
 
 native bool NavMesh_IsAnalyzed();
 
+native ArrayList NavMesh_GetPlaces();
+
+native ArrayList NavMesh_GetAreas();
+
+native ArrayList NavMesh_GetLadders();
+
 native bool NavMesh_GetGroundHeight(const float pos[3], float &height=-1.0, float normal[3]=NULL_VECTOR);
 
 native CNavArea NavMesh_FindAreaByID( int areaID );
@@ -114,14 +120,14 @@ native int NavMesh_WorldToGridX(float wx);
 
 native int NavMesh_WorldToGridY(float wy);
 
-native void NavMesh_GetAreasOnGrid(ArrayStack hStack, int x, int y);
+native void NavMesh_GetAreasOnGrid(ArrayList hStack, int x, int y);
 
 native int NavMesh_GetGridSizeX();
 
 native int NavMesh_GetGridSizeY();
 
 
-native void NavMesh_CollectSurroundingAreas(ArrayStack hStack, CNavArea startArea, float travelDistLimit=1500.0, float maxStepUpLimit=StepHeight, float maxDropDownLimit=100.0);
+native void NavMesh_CollectSurroundingAreas(ArrayList hStack, CNavArea startArea, float travelDistLimit=1500.0, float maxStepUpLimit=StepHeight, float maxDropDownLimit=100.0);
 
 native bool NavMesh_BuildPath(CNavArea startArea, CNavArea goalArea, const float goalPos[3], NavPathCostFunctor costFunctor, any costData=0, CNavArea &closestArea=INVALID_NAV_AREA, float maxPathLength=0.0, float flMaxStepSize=0.0);
 
@@ -135,68 +141,6 @@ methodmap CNavMesh
 }
 
 // CNavArea
-
-native int NavMeshArea_GetID(int areaIndex);
-
-native int NavMeshArea_GetFlags(int areaIndex);
-
-native void NavMeshArea_GetPlace(int areaIndex, char[] buffer, int maxlen);
-
-native bool NavMeshArea_GetCenter(int areaIndex, float buffer[3]);
-
-native void NavMeshArea_GetAdjacentList(ArrayStack buffer, int areaIndex, int dir);
-
-native void NavMeshArea_GetLadderList(ArrayStack buffer, int areaIndex, int dir);
-
-native void NavMeshArea_GetHidingSpots(ArrayStack buffer, int areaIndex);
-
-native void NavMeshArea_GetClosestPointOnArea(int areaIndex, const float pos[3], float closePos[3]);
-
-native int NavMeshArea_GetTotalCost(int areaIndex);
-
-native int NavMeshArea_GetCostSoFar(int areaIndex);
-
-native int NavMeshArea_GetParent(int areaIndex);
-
-native int NavMeshArea_GetParentHow(int areaIndex);
-
-native void NavMeshArea_SetParent(int areaIndex, int parentAreaIndex);
-
-native void NavMeshArea_SetParentHow(int areaIndex, int parentHow);
-
-native bool NavMeshArea_GetExtentLow(int areaIndex, float buffer[3]);
-
-native bool NavMeshArea_GetExtentHigh(int areaIndex, float buffer[3]);
-
-native bool NavMeshArea_IsOverlappingPoint(int areaIndex, const float pos[3], float tolerance);
-
-native bool NavMeshArea_IsOverlappingArea(int areaIndex, int targetAreaIndex);
-
-native float NavMeshArea_GetNECornerZ(int areaIndex);
-
-native float NavMeshArea_GetSWCornerZ(int areaIndex);
-
-native void NavMeshArea_GetCorner(int areaIndex, NavCornerType corner, float buffer[3]);
-
-native float NavMeshArea_GetZ(int areaIndex, const float pos[3]);
-
-native float NavMeshArea_GetZFromXAndY(int areaIndex, float x, float y);
-
-native bool NavMeshArea_IsEdge(int areaIndex, int dir);
-
-native bool NavMeshArea_Contains(int areaIndex, const float pos[3]);
-
-native void NavMeshArea_GetRandomPoint(int areaIndex, float buffer[3]);
-
-native bool NavMeshArea_IsConnected(int areaIndex, int targetAreaIndex, int dir);
-
-native bool NavMeshArea_ComputePortal(int areaIndex, int areaToIndex, int dir, float center[3], float &halfWidth);
-
-native bool NavMeshArea_ComputeClosestPointInPortal(int areaIndex, int areaToIndex, int dir, const float fromPos[3], float closePos[3]);
-
-native int NavMeshArea_ComputeDirection(int areaIndex, const float pos[3]);
-
-native float NavMeshArea_GetLightIntensity(int areaIndex, const float pos[3]);
 
 methodmap CNavArea
 {
@@ -212,80 +156,59 @@ methodmap CNavArea
 	
 	property int ID
 	{
-		public get() { return NavMeshArea_GetID(this.Index); }
+		public native get();
 	}
 	
 	property int Attributes
 	{
-		public get() { return NavMeshArea_GetFlags(this.Index); }
+		public native get();
 	}
 	
 	property CNavArea Parent
 	{
-		public get() { return CNavArea(NavMeshArea_GetParent(this.Index)); }
-		public set( CNavArea area ) { NavMeshArea_SetParent(this.Index, area.Index); }
+		public native get();
+		public native set( CNavArea area );
 	}
 	
 	property int ParentHow
 	{
-		public get() { return NavMeshArea_GetParentHow(this.Index); }
-		public set( int how ) { NavMeshArea_SetParentHow(this.Index, how); }
+		public native get();
+		public native set( int how );
 	}
 	
 	property int TotalCost
 	{
-		public get() { return NavMeshArea_GetTotalCost(this.Index); }
+		public native get();
 	}
 	
 	property int CostSoFar
 	{
-		public get() { return NavMeshArea_GetCostSoFar(this.Index); }
+		public native get();
 	}
 	
 	property float NECornerZ
 	{
-		public get() { return NavMeshArea_GetNECornerZ(this.Index); }
+		public native get();
 	}
 	
 	property float SWCornerZ
 	{
-		public get() { return NavMeshArea_GetSWCornerZ(this.Index); }
+		public native get();
 	}
 	
-	public void GetPlace( char[] buffer, int maxlen )
-	{
-		NavMeshArea_GetPlace(this.Index, buffer, maxlen);
-	}
+	public native void GetPlace( char[] buffer, int maxlen );
 	
-	public bool GetCenter( float buffer[3] )
-	{
-		return NavMeshArea_GetCenter(this.Index, buffer);
-	}
+	public native bool GetCenter( float buffer[3] );
 	
-	public bool GetExtentLow( float buffer[3] )
-	{
-		return NavMeshArea_GetExtentLow(this.Index, buffer);
-	}
+	public native bool GetExtentLow( float buffer[3] );
 	
-	public bool GetExtentHigh( float buffer[3] )
-	{
-		return NavMeshArea_GetExtentHigh(this.Index, buffer);
-	}
+	public native bool GetExtentHigh( float buffer[3] );
 	
-	public void GetCorner( NavCornerType corner, float buffer[3] )
-	{
-		NavMeshArea_GetCorner( this.Index, corner, buffer );
-	}
+	public native void GetCorner( NavCornerType corner, float buffer[3] );
 	
-	public float GetZ( const float point[3] )
-	{
-		return NavMeshArea_GetZ(this.Index, point);
-	}
+	public native float GetZ( const float point[3] );
 	
-	public float GetZFromXAndY( float x, float y )
-	{
-		return NavMeshArea_GetZFromXAndY(this.Index, x, y);
-	}
+	public native float GetZFromXAndY( float x, float y );
 	
 	/**
 	 * Returns whether or not the area overlaps the given point. The Z-axis is not checked.
@@ -294,10 +217,7 @@ methodmap CNavArea
 	 * @param	tolerance	How many units the point can be away from the edge of the area.
 	 * @return				true if overlapping, false otherwise.
 	 */
-	public bool IsOverlappingPoint( const float point[3], float tolerance=0.0 )
-	{
-		return NavMeshArea_IsOverlappingPoint(this.Index, point, tolerance);
-	}
+	public native bool IsOverlappingPoint( const float point[3], float tolerance=0.0 );
 	
 	/**
 	 * Returns whether or not the area overlaps the given area. The Z-axis is not checked.
@@ -305,10 +225,7 @@ methodmap CNavArea
 	 * @param	area	The area to check.
 	 * @return			true if overlapping, false otherwise.
 	 */
-	public bool IsOverlappingArea( CNavArea area )
-	{
-		return NavMeshArea_IsOverlappingArea(this.Index, area.Index);
-	}
+	public native bool IsOverlappingArea( CNavArea area );
 	
 	/**
 	 * Returns whether or not the given point is contained by the area.
@@ -319,10 +236,7 @@ methodmap CNavArea
 	 * @param	point	The point to check.
 	 * @return			true if the point is contained by the area, false otherwise.
 	 */
-	public bool Contains( const float point[3] )
-	{
-		return NavMeshArea_Contains(this.Index, point);
-	}
+	public native bool Contains( const float point[3] );
 	
 	/**
 	 * Returns whether or not if there are no bi-directional links in the given direction of the area.
@@ -334,15 +248,9 @@ methodmap CNavArea
 	 * @param	dir		Direction to check.
 	 * @return			true if there are no bi-directional connections; false otherwise.
 	 */
-	public bool IsEdge( int dir )
-	{
-		return NavMeshArea_IsEdge(this.Index, dir);
-	}
+	public native bool IsEdge( int dir );
 	
-	public void GetRandomPoint( float buffer[3] )
-	{
-		NavMeshArea_GetRandomPoint(this.Index, buffer);
-	}
+	public native void GetRandomPoint( float buffer[3] );
 	
 	/**
 	 * Returns whether or not there exists a bi-directional/outgoing one-way link to targetArea in
@@ -352,15 +260,9 @@ methodmap CNavArea
 	 * @param	dir			The direction to check. If NAV_DIR_COUNT is the direction, all directions will be checked.
 	 * @return				true if there exists a link, false otherwise.
 	 */
-	public bool IsConnected( CNavArea targetArea, int dir )
-	{
-		return NavMeshArea_IsConnected(this.Index, targetArea.Index, dir);
-	}
+	public native bool IsConnected( CNavArea targetArea, int dir );
 	
-	public void GetClosestPointOnArea( const float pos[3], float buffer[3] )
-	{
-		NavMeshArea_GetClosestPointOnArea(this.Index, pos, buffer);
-	}
+	public native void GetClosestPointOnArea( const float pos[3], float buffer[3] );
 	
 	/**
 	 * Retrieves all bi-directional and one-way OUTGOING connections from this area and stores CNavArea's in the
@@ -375,7 +277,13 @@ methodmap CNavArea
 	#pragma deprecated Use CNavArea.GetAdjacentList() instead.
 	public void GetAdjacentAreas( int dir, ArrayStack buffer )
 	{
-		NavMeshArea_GetAdjacentList( buffer, this.Index, dir );
+		ArrayList list = new ArrayList();
+		this.GetAdjacentList(dir, list);
+		for (int i = 0; i < list.Length; i++)
+		{
+			buffer.Push(list.Get(i));
+		}
+		delete list;
 	}
 
 	/**
@@ -426,35 +334,17 @@ methodmap CNavArea
 	 */
 	public native void GetIncomingConnections( int dir, ArrayList buffer );
 	
-	public void GetLadders( int dir, ArrayStack buffer )
-	{
-		NavMeshArea_GetLadderList( buffer, this.Index, dir );
-	}
+	public native void GetLadders( int dir, ArrayList buffer );
 	
-	public void GetHidingSpots( ArrayStack buffer )
-	{
-		NavMeshArea_GetHidingSpots( buffer, this.Index );
-	}
+	public native void GetHidingSpots( ArrayList buffer );
 	
-	public void ComputePortal( CNavArea to, int dir, float center[3], float &halfWidth )
-	{
-		NavMeshArea_ComputePortal(this.Index, to.Index, dir, center, halfWidth);
-	}
+	public native void ComputePortal( CNavArea to, int dir, float center[3], float &halfWidth );
 	
-	public void ComputeClosestPointInPortal( CNavArea to, int dir, const float fromPos[3], float closePos[3] )
-	{
-		NavMeshArea_ComputeClosestPointInPortal(this.Index, to.Index, dir, fromPos, closePos);
-	}
+	public native void ComputeClosestPointInPortal( CNavArea to, int dir, const float fromPos[3], float closePos[3] );
 	
-	public int ComputeDirection( const float point[3] )
-	{
-		return NavMeshArea_ComputeDirection(this.Index, point);
-	}
+	public native int ComputeDirection( const float point[3] );
 	
-	public float GetLightIntensity( const float point[3] )
-	{
-		return NavMeshArea_GetLightIntensity(this.Index, point);
-	}
+	public native float GetLightIntensity( const float point[3] );
 }
 
 // CTFNavArea
@@ -508,9 +398,27 @@ enum
 	TF_NAV_PERSISTENT_ATTRIBUTES		= TF_NAV_SNIPER_SPOT | TF_NAV_SENTRY_SPOT | TF_NAV_NO_SPAWNING | TF_NAV_BLUE_SETUP_GATE | TF_NAV_RED_SETUP_GATE | TF_NAV_BLOCKED_AFTER_POINT_CAPTURE | TF_NAV_BLOCKED_UNTIL_POINT_CAPTURE | TF_NAV_BLUE_ONE_WAY_DOOR | TF_NAV_RED_ONE_WAY_DOOR | TF_NAV_DOOR_NEVER_BLOCKS | TF_NAV_DOOR_ALWAYS_BLOCKS | TF_NAV_UNBLOCKABLE | TF_NAV_WITH_SECOND_POINT | TF_NAV_WITH_THIRD_POINT | TF_NAV_WITH_FOURTH_POINT | TF_NAV_WITH_FIFTH_POINT | TF_NAV_RESCUE_CLOSET
 };
 
+// TF2C
+enum
+{
+	TF_NAV_SPAWN_ROOM_GREEN				= 0x00000002,	// 1 << 33
+	TF_NAV_GREEN_ONE_WAY_DOOR			= 0x00000004,	// 1 << 34
+	TF_NAV_GREEN_SENTRY_DANGER			= 0x00000008,	// 1 << 35, sentry can potentially fire upon enemies in this area
+	TF_NAV_SPAWN_ROOM_YELLOW			= 0x00000010,	// 1 << 36
+	TF_NAV_YELLOW_ONE_WAY_DOOR			= 0x00000020,	// 1 << 37
+	TF_NAV_YELLOW_SENTRY_DANGER			= 0x00000040,	// 1 << 38
+};
+
 methodmap CTFNavArea < CNavArea
 {
 	property int AttributeFlags
+	{
+		public native get();
+	}
+
+	// High 32 bits of the 64-bit attribute flags. Only set on TF2C
+	// 4-team nav meshes; always 0 on regular TF2.
+	property int AttributeFlagsHigh
 	{
 		public native get();
 	}
@@ -730,7 +638,7 @@ native CNavArea NavSpotEncounter_GetTo(int spotEncounterIndex);
 
 native int NavSpotEncounter_GetToDirection(int spotEncounterIndex);
 
-native void NavSpotEncounter_GetSpots(int spotEncounterIndex, ArrayStack buffer);
+native void NavSpotEncounter_GetSpots(int spotEncounterIndex, ArrayList buffer);
 
 methodmap SpotEncounter
 {
@@ -764,7 +672,7 @@ methodmap SpotEncounter
 		public get() { return NavSpotEncounter_GetToDirection(this.Index); }
 	}
 	
-	public void GetSpots( ArrayStack buffer )
+	public void GetSpots( ArrayList buffer )
 	{
 		NavSpotEncounter_GetSpots(this.Index, buffer);
 	}
