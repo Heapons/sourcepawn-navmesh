@@ -15,14 +15,14 @@ on:
       - "**.inc"
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
         with:
           submodules: true
 
@@ -30,29 +30,68 @@ jobs:
         run: |
           wget -q "https://sm.alliedmods.net/smdrop/1.13/sourcemod-1.13.0-git7301-linux.tar.gz" -O sourcemod.tar.gz
           tar -xf sourcemod.tar.gz
-      - name: Compile
+
+      - name: Compile plugins
         working-directory: ./addons/sourcemod/scripting
         run: |
-          ./spcomp navmesh.sp -o navmesh.smx
-      - name: Compile Test Plugin
-        working-directory: ./addons/sourcemod/scripting
-        run: |
-          ./spcomp navmesh-test.sp -o navmesh-test.smx
-      - name: Upload Artifacts
+          mkdir -p build
+          ./spcomp navmesh.sp -o build/navmesh.smx
+          ./spcomp navmesh-test.sp -o build/navmesh-test.smx
+          cp include/navmesh.inc build/navmesh.inc
+
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: navmesh
-          path: |
-            addons/sourcemod/scripting/navmesh.smx
-            addons/sourcemod/scripting/navmesh-test.smx
-            addons/sourcemod/scripting/include/navmesh.inc
-      - name: Release
-        uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
+          name: navmesh-build
+          path: addons/sourcemod/scripting/build/*
+
+  release:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: vars
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+            echo "create=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=auto-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+            echo "create=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create and push tag
+        if: steps.vars.outputs.create == 'true'
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git tag ${{ steps.vars.outputs.tag }}
+          git push origin ${{ steps.vars.outputs.tag }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
         with:
+          name: navmesh-build
+          path: build
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.vars.outputs.tag }}
+          name: navmesh (${{ steps.vars.outputs.tag }})
+          body: |
+            Automated build of navmesh.
+            - navmesh.smx
+            - navmesh-test.smx
+            - navmesh.inc
           files: |
-            ./addons/sourcemod/scripting/include/navmesh.inc
-            ./addons/sourcemod/scripting/navmesh.smx
-            ./addons/sourcemod/scripting/navmesh-test.smx
+            build/navmesh.smx
+            build/navmesh-test.smx
+            build/navmesh.inc
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
