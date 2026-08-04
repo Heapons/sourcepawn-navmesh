@@ -446,7 +446,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 			bool isTF2SDK = false;
 			if (engine == Engine_TF2 || (engine == Engine_SDK2013 && FileExists("resource/tf.ttf")))
 			{
-				g_IsTF2SDK = true;
+				isTF2SDK = true;
 			}
 			else
 			{
@@ -456,7 +456,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 					kv.Rewind();
 					if (kv.JumpToKey("FileSystem") && kv.GetNum("DependsOnAppID") == 440)
 					{
-						g_IsTF2SDK = true;
+						isTF2SDK = true;
 					}
 				}
 				delete kv;
