@@ -5,23 +5,44 @@
 #pragma newdecls required
 #include <navmesh>
 
-#define PLUGIN_VERSION "1.0.6"
+#undef REQUIRE_EXTENSIONS
+#tryinclude <navbot_stocks>
 
-int g_iPathLaserModelIndex = -1;
+#define PLUGIN_VERSION "1.1.0"
 
 public Plugin myinfo = 
 {
     name = "SourcePawn Navigation Mesh Test",
-    author	= "KitRifty, Benoist3012",
+    author	= "KitRifty, Benoist3012, Heapons",
     description	= "Testing plugin of the Navigation Mesh plugin.",
     version = PLUGIN_VERSION,
-    url = ""
+    url = "https://github.com/Heapons/sourcepawn-navmesh"
 }
+
+static const char libraries[][] =
+{
+	// Extensions
+    "navbot.ext"
+};
+
+enum
+{
+	// Extensions
+    navbot,
+
+	MAX_LIBRARIES
+}
+
+bool g_Libraries[MAX_LIBRARIES];
 
 float g_flTrackNavAreaThinkRate = 0.1;
 float g_flTrackNavAreaNextThink = 0.0;
 
-bool g_bPlayerTrackNavArea[MAXPLAYERS + 1] = { false, ... };
+int g_iPathLaserModelIndex = -1;
+int g_iPlayerTrackNavMode[MAXPLAYERS + 1] = { 0, ... };
+
+EngineVersion g_EngineVersion;
+
 Handle g_hPlayerTrackNavAreaInfoHudSync = null;
 
 public void OnPluginStart()
@@ -32,7 +53,43 @@ public void OnPluginStart()
 	RegAdminCmd("sm_navmesh_show", Command_Show, ADMFLAG_CHEATS);
 	RegAdminCmd("sm_navmesh_goto", Command_AreaTeleport, ADMFLAG_CHEATS);
 
+	g_EngineVersion = GetEngineVersion();
 	g_hPlayerTrackNavAreaInfoHudSync = CreateHudSynchronizer();
+}
+
+public void OnAllPluginsLoaded()
+{
+    for (int i = 0; i < MAX_LIBRARIES; i++)
+    {
+        if (StrContains(libraries[i], ".ext") == (strlen(libraries[i]) - 4))
+            g_Libraries[i] = GetExtensionFileStatus(libraries[i]) > 0;
+        else
+        	g_Libraries[i] = LibraryExists(libraries[i]);
+    }
+}
+
+public void OnLibraryAdded(const char[] name)
+{
+	for (int i = 0; i < MAX_LIBRARIES; i++)
+	{
+		if (StrEqual(name, libraries[i]))
+		{
+			g_Libraries[i] = true;
+			break;
+		}
+	}
+}
+
+public void OnLibraryRemoved(const char[] name)
+{
+	for (int i = 0; i < MAX_LIBRARIES; i++)
+	{
+		if (StrEqual(name, libraries[i]))
+		{
+			g_Libraries[i] = false;
+			break;
+		}
+	}
 }
 
 public void OnMapStart()
@@ -42,35 +99,70 @@ public void OnMapStart()
 	g_flTrackNavAreaNextThink = 0.0;
 }
 
-void DrawNavArea( int client, CNavArea area, const int color[4], float duration=0.15 ) 
+void DrawNavArea(int client, CNavArea area, const int color[4], float duration=0.15) 
 {
-	if ( !IsClientInGame(client) || area == INVALID_NAV_AREA )
+	if (!IsClientInGame(client) || area == INVALID_NAV_AREA)
 		return;
 
 	float from[3], to[3];
-	area.GetCorner( NAV_CORNER_NORTH_WEST, from );
-	area.GetCorner( NAV_CORNER_NORTH_EAST, to );
+	area.GetCorner(NAV_CORNER_NORTH_WEST, from);
+	area.GetCorner(NAV_CORNER_NORTH_EAST, to);
 	from[2] += 2; to[2] += 2;
 
 	TE_SetupBeamPoints(from, to, g_iPathLaserModelIndex, g_iPathLaserModelIndex, 0, 30, duration, 1.0, 1.0, 0, 0.0, color, 1);
 	TE_SendToClient(client);
 
-	area.GetCorner( NAV_CORNER_NORTH_EAST, from );
-	area.GetCorner( NAV_CORNER_SOUTH_EAST, to );
+	area.GetCorner(NAV_CORNER_NORTH_EAST, from);
+	area.GetCorner(NAV_CORNER_SOUTH_EAST, to);
 	from[2] += 2; to[2] += 2;
 
 	TE_SetupBeamPoints(from, to, g_iPathLaserModelIndex, g_iPathLaserModelIndex, 0, 30, duration, 1.0, 1.0, 0, 0.0, color, 1);
 	TE_SendToClient(client);
 
-	area.GetCorner( NAV_CORNER_SOUTH_EAST, from );
-	area.GetCorner( NAV_CORNER_SOUTH_WEST, to );
+	area.GetCorner(NAV_CORNER_SOUTH_EAST, from);
+	area.GetCorner(NAV_CORNER_SOUTH_WEST, to);
 	from[2] += 2; to[2] += 2;
 
 	TE_SetupBeamPoints(from, to, g_iPathLaserModelIndex, g_iPathLaserModelIndex, 0, 30, duration, 1.0, 1.0, 0, 0.0, color, 1);
 	TE_SendToClient(client);
 
-	area.GetCorner( NAV_CORNER_SOUTH_WEST, from );
-	area.GetCorner( NAV_CORNER_NORTH_WEST, to );
+	area.GetCorner(NAV_CORNER_SOUTH_WEST, from);
+	area.GetCorner(NAV_CORNER_NORTH_WEST, to);
+	from[2] += 2; to[2] += 2;
+
+	TE_SetupBeamPoints(from, to, g_iPathLaserModelIndex, g_iPathLaserModelIndex, 0, 30, duration, 1.0, 1.0, 0, 0.0, color, 1);
+	TE_SendToClient(client);
+}
+
+void NavBot_DrawNavArea(int client, Address area, const int color[4], float duration=0.15)
+{
+	if (!IsClientInGame(client) || area == Address_Null)
+		return;
+
+	float from[3], to[3];
+	NavBotNavArea.GetCorner(area, NAVBOT_NAV_CORNER_NORTH_WEST, from);
+	NavBotNavArea.GetCorner(area, NAVBOT_NAV_CORNER_NORTH_EAST, to);
+	from[2] += 2; to[2] += 2;
+
+	TE_SetupBeamPoints(from, to, g_iPathLaserModelIndex, g_iPathLaserModelIndex, 0, 30, duration, 1.0, 1.0, 0, 0.0, color, 1);
+	TE_SendToClient(client);
+
+	NavBotNavArea.GetCorner(area, NAVBOT_NAV_CORNER_NORTH_EAST, from);
+	NavBotNavArea.GetCorner(area, NAVBOT_NAV_CORNER_SOUTH_EAST, to);
+	from[2] += 2; to[2] += 2;
+
+	TE_SetupBeamPoints(from, to, g_iPathLaserModelIndex, g_iPathLaserModelIndex, 0, 30, duration, 1.0, 1.0, 0, 0.0, color, 1);
+	TE_SendToClient(client);
+
+	NavBotNavArea.GetCorner(area, NAVBOT_NAV_CORNER_SOUTH_EAST, from);
+	NavBotNavArea.GetCorner(area, NAVBOT_NAV_CORNER_SOUTH_WEST, to);
+	from[2] += 2; to[2] += 2;
+
+	TE_SetupBeamPoints(from, to, g_iPathLaserModelIndex, g_iPathLaserModelIndex, 0, 30, duration, 1.0, 1.0, 0, 0.0, color, 1);
+	TE_SendToClient(client);
+
+	NavBotNavArea.GetCorner(area, NAVBOT_NAV_CORNER_SOUTH_WEST, from);
+	NavBotNavArea.GetCorner(area, NAVBOT_NAV_CORNER_NORTH_WEST, to);
 	from[2] += 2; to[2] += 2;
 
 	TE_SetupBeamPoints(from, to, g_iPathLaserModelIndex, g_iPathLaserModelIndex, 0, 30, duration, 1.0, 1.0, 0, 0.0, color, 1);
@@ -79,9 +171,7 @@ void DrawNavArea( int client, CNavArea area, const int color[4], float duration=
 
 public void OnGameFrame()
 {
-	EngineVersion engineVersion = GetEngineVersion();
-
-	if ( GetGameTime() >= g_flTrackNavAreaNextThink )
+	if (GetGameTime() >= g_flTrackNavAreaNextThink)
 	{
 		g_flTrackNavAreaNextThink = GetGameTime() + g_flTrackNavAreaThinkRate;
 
@@ -89,65 +179,130 @@ public void OnGameFrame()
 		{
 			static const int DefaultAreaColor[] = { 255, 0, 0, 255 };
 			static const int FocusedAreaColor[] = { 255, 255, 0, 255 };
+			static const int IncomingAreaColor[] = { 255, 165, 0, 255 };
 
 			if (!IsClientInGame(client))
 				continue;
 			
-			if ( g_bPlayerTrackNavArea[client] )
+			switch (g_iPlayerTrackNavMode[client])
 			{
-				float flEyePos[3], flEyeDir[3], flEndPos[3];
-				GetClientEyePosition(client, flEyePos);
-				GetClientEyeAngles(client, flEyeDir);
-				GetAngleVectors(flEyeDir, flEyeDir, NULL_VECTOR, NULL_VECTOR);
-				NormalizeVector(flEyeDir, flEyeDir);
-				ScaleVector(flEyeDir, 1000.0);
-				AddVectors(flEyePos, flEyeDir, flEndPos);
-				
-				Handle hTrace = TR_TraceRayFilterEx(flEyePos,
-					flEndPos,
-					MASK_PLAYERSOLID_BRUSHONLY,
-					RayType_EndPoint,
-					TraceRayDontHitEntity,
-					client);
-				
-				TR_GetEndPosition(flEndPos, hTrace);
-				delete hTrace;
-
-				CNavArea area = NavMesh_GetNearestArea(flEndPos);
-				if (area == INVALID_NAV_AREA)
-					continue;
-				
-				DrawNavArea( client, area, FocusedAreaColor );
-
-				ArrayList connections = new ArrayList();
-				area.GetAdjacentList(NAV_DIR_COUNT, connections);
-				ArrayList incomingConnections = new ArrayList();
-				area.GetIncomingConnections(NAV_DIR_COUNT, incomingConnections);
-
-				for (int i = 0; i < connections.Length; i++)
+				// Valve NavMesh
+				case 1:
 				{
-					DrawNavArea(client, connections.Get(i), DefaultAreaColor);	
-				}
+					float flEyePos[3], flEyeDir[3], flEndPos[3];
+					GetClientEyePosition(client, flEyePos);
+					GetClientEyeAngles(client, flEyeDir);
+					GetAngleVectors(flEyeDir, flEyeDir, NULL_VECTOR, NULL_VECTOR);
+					NormalizeVector(flEyeDir, flEyeDir);
+					ScaleVector(flEyeDir, 1000.0);
+					AddVectors(flEyePos, flEyeDir, flEndPos);
 
-				for (int i = 0; i < incomingConnections.Length; i++)
-				{
-				}
+					Handle hTrace = TR_TraceRayFilterEx(flEyePos,
+						flEndPos,
+						MASK_PLAYERSOLID_BRUSHONLY,
+						RayType_EndPoint,
+						TraceRayDontHitEntity,
+						client);
 
-				switch (engineVersion)
-				{
-					case Engine_Left4Dead2:
+					TR_GetEndPosition(flEndPos, hTrace);
+					delete hTrace;
+
+					CNavArea area = NavMesh_GetNearestArea(flEndPos);
+					if (area == INVALID_NAV_AREA)
+						continue;
+
+					DrawNavArea(client, area, FocusedAreaColor);
+
+					ArrayList connections = new ArrayList();
+					area.GetAdjacentList(NAV_DIR_COUNT, connections);
+					ArrayList incomingConnections = new ArrayList();
+					area.GetIncomingConnections(NAV_DIR_COUNT, incomingConnections);
+
+					for (int i = 0; i < connections.Length; i++)
 					{
-						PrintHintText(client, "ID: %d, # Connections: %d, # Incoming: %d", area.ID, connections.Length, incomingConnections.Length);
+						DrawNavArea(client, connections.Get(i), DefaultAreaColor);	
 					}
-					default:
+
+					for (int i = 0; i < incomingConnections.Length; i++)
 					{
-						SetHudTextParams(-1.0, 0.75, 0.2, 255, 255, 0, 150, 0, 0.0, 0.0, 0.0);
-						ShowSyncHudText(client, g_hPlayerTrackNavAreaInfoHudSync, "ID: %d\n# Connections: %d\n# Incoming: %d\n", area.ID, connections.Length, incomingConnections.Length);
+						DrawNavArea(client, incomingConnections.Get(i), IncomingAreaColor);
+					}
+
+					switch (g_EngineVersion)
+					{
+						case Engine_Left4Dead2:
+						{
+							PrintHintText(client, "ID: %d, # Connections: %d, # Incoming: %d", area.ID, connections.Length, incomingConnections.Length);
+						}
+						default:
+						{
+							SetHudTextParams(-1.0, 0.75, 0.2, 255, 255, 0, 150, 0, 0.0, 0.0, 0.0);
+							ShowSyncHudText(client, g_hPlayerTrackNavAreaInfoHudSync, "ID: %d\n# Connections: %d\n# Incoming: %d\n", area.ID, connections.Length, incomingConnections.Length);
+						}
+					}
+
+					delete connections;
+					delete incomingConnections;
+				}
+				// NavBot NavMesh
+				case 2:
+				{
+					if (!g_Libraries[navbot])
+						continue;
+
+					if (!NavBotNavMesh.IsLoaded())
+						continue;
+
+					float flEyePos[3], flEyeDir[3], flEndPos[3];
+					GetClientEyePosition(client, flEyePos);
+					GetClientEyeAngles(client, flEyeDir);
+					GetAngleVectors(flEyeDir, flEyeDir, NULL_VECTOR, NULL_VECTOR);
+					NormalizeVector(flEyeDir, flEyeDir);
+					ScaleVector(flEyeDir, 1000.0);
+					AddVectors(flEyePos, flEyeDir, flEndPos);
+
+					Handle hTrace = TR_TraceRayFilterEx(flEyePos,
+						flEndPos,
+						MASK_PLAYERSOLID_BRUSHONLY,
+						RayType_EndPoint,
+						TraceRayDontHitEntity,
+						client);
+
+					TR_GetEndPosition(flEndPos, hTrace);
+					delete hTrace;
+
+					Address area = NavBotNavMesh.GetNearestNavArea(flEndPos, 1000.0, false, false);
+					if (area == Address_Null)
+						continue;
+
+					NavBot_DrawNavArea(client, area, FocusedAreaColor);
+
+					for (int dir = 0; dir < view_as<int>(NAVBOT_NAV_DIR_NUM_DIRECTIONS); dir++)
+					{
+						int iAdjacentCount = NavBotNavArea.GetAdjacentAreaCount(area, view_as<NavBotNavDirType>(dir));
+
+						for (int i = 0; i < iAdjacentCount; i++)
+						{
+							Address adjacentArea = NavBotNavArea.GetAdjacentArea(area, view_as<NavBotNavDirType>(dir), i);
+							NavBot_DrawNavArea(client, adjacentArea, DefaultAreaColor);
+						}
+					}
+
+					int iAreaID = NavBotNavArea.GetID(area);
+
+					switch (g_EngineVersion)
+					{
+						case Engine_Left4Dead2:
+						{
+							PrintHintText(client, "ID: %d", iAreaID);
+						}
+						default:
+						{
+							SetHudTextParams(-1.0, 0.75, 0.2, 255, 255, 0, 150, 0, 0.0, 0.0, 0.0);
+							ShowSyncHudText(client, g_hPlayerTrackNavAreaInfoHudSync, "ID: %d\n", iAreaID);
+						}
 					}
 				}
-
-				delete connections;
-				delete incomingConnections;
 			}
 		}
 	}
@@ -155,22 +310,39 @@ public void OnGameFrame()
 
 public void OnClientDisconnect(int client)
 {
-	g_bPlayerTrackNavArea[client] = false;
+	g_iPlayerTrackNavMode[client] = 0;
 }
 
 public Action Command_Show(int client,int args)
 {
-	if (!NavMesh_Exists()) return Plugin_Handled;
-
-	if ( args < 1 ) 
+	if (args < 1) 
 	{
-		ReplyToCommand(client, "Usage: sm_navmesh_show <0/1>");
+		ReplyToCommand(client, "Usage: sm_navmesh_show <0|1|2>\n\x040\x01 = Disabled, \x041\x01 = \x05Valve NavMesh\x01, \x042\x01 = \x05NavBot NavMesh\x01");
 		return Plugin_Handled;
 	}
 
 	char sArg[16];
 	GetCmdArg(1, sArg, sizeof(sArg));
-	g_bPlayerTrackNavArea[client] = (StringToInt(sArg) != 0);
+	int mode = StringToInt(sArg);
+
+	switch (mode)
+	{
+		case 1:
+		{
+			if (!NavMesh_Exists())
+				return Plugin_Handled;
+		}
+		case 2:
+		{
+			if (!g_Libraries[navbot])
+				return Plugin_Handled;
+
+			if (!NavBotNavMesh.IsLoaded())
+				return Plugin_Handled;
+		}
+	}
+
+	g_iPlayerTrackNavMode[client] = mode;
 
 	return Plugin_Handled;
 }
@@ -199,7 +371,7 @@ public Action Command_GetNearestArea(int client,int args)
 	CNavArea area = NavMesh_GetNearestArea(flEndPos);
 	if (area != INVALID_NAV_AREA)
 	{
-		PrintToChat(client, "Nearest area ID: %d", area.ID);
+		PrintToChat(client, "Nearest area ID: \x04%d", area.ID);
 	}
 	else
 	{
@@ -349,7 +521,7 @@ public Action Command_AreaTeleport(int client, int args)
     TeleportEntity(client, flCenter, NULL_VECTOR, NULL_VECTOR);
 
     ReplyToCommand(client, "Teleported to area ID: \x04%d", iAreaID);
-	
+    
 	return Plugin_Handled;
 }
 
