@@ -26,10 +26,11 @@ Handle g_hPlayerTrackNavAreaInfoHudSync = null;
 
 public void OnPluginStart()
 {
-	RegAdminCmd("sm_navmesh_collectsurroundingareas", Command_NavMeshCollectSurroundingAreas, ADMFLAG_CHEATS, "");
-	RegAdminCmd("sm_navmesh_buildpath", Command_NavMeshBuildPath, ADMFLAG_CHEATS, "");
-	RegAdminCmd("sm_navmesh_getnearestarea", Command_GetNearestArea, ADMFLAG_CHEATS, "");
-	RegAdminCmd("sm_navmesh_show", Command_Show, ADMFLAG_CHEATS, "");
+	RegAdminCmd("sm_navmesh_collectsurroundingareas", Command_NavMeshCollectSurroundingAreas, ADMFLAG_CHEATS);
+	RegAdminCmd("sm_navmesh_buildpath", Command_NavMeshBuildPath, ADMFLAG_CHEATS);
+	RegAdminCmd("sm_navmesh_getnearestarea", Command_GetNearestArea, ADMFLAG_CHEATS);
+	RegAdminCmd("sm_navmesh_show", Command_Show, ADMFLAG_CHEATS);
+	RegAdminCmd("sm_navmesh_goto", Command_AreaTeleport, ADMFLAG_CHEATS);
 
 	g_hPlayerTrackNavAreaInfoHudSync = CreateHudSynchronizer();
 }
@@ -315,6 +316,39 @@ public Action Command_NavMeshBuildPath(int client,int args)
 	{
 		PrintToServer("Path built!\nBuild path time: %f\nReached goal: %d", flProfileTime, bBuiltPath);
 	}
+	
+	return Plugin_Handled;
+}
+
+public Action Command_AreaTeleport(int client, int args)
+{
+    if (args < 1)
+    {
+        ReplyToCommand(client, "Usage: sm_navmesh_goto <area ID>");
+        return Plugin_Handled;
+    }
+
+    if (!NavMesh_Exists()) return Plugin_Handled;
+
+    char sAreaID[64];
+    GetCmdArg(1, sAreaID, sizeof(sAreaID));
+    int iAreaID = StringToInt(sAreaID);
+
+    CNavArea area = NavMesh_FindAreaByID(iAreaID);
+    if (area == INVALID_NAV_AREA)
+    {
+        ReplyToCommand(client, "Could not find an area.");
+        return Plugin_Handled;
+    }
+
+    float flCenter[3];
+    area.GetCenter(flCenter);
+
+    flCenter[2] += HalfHumanHeight;
+
+    TeleportEntity(client, flCenter, NULL_VECTOR, NULL_VECTOR);
+
+    ReplyToCommand(client, "Teleported to area ID: \x04%d", iAreaID);
 	
 	return Plugin_Handled;
 }
