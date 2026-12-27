@@ -12,10 +12,10 @@
 public Plugin myinfo = 
 {
     name = "SourcePawn Navigation Mesh Parser",
-    author	= "KitRifty, Benoist3012, (with modifications by sigsegv)",
+    author	= "KitRifty, Benoist3012, sigsegv, Heapons",
     description	= "A plugin that can read Valve's Navigation Mesh.",
     version = PLUGIN_VERSION,
-    url = ""
+    url = "https://github.com/Heapons/sourcepawn-navmesh"
 }
 
 #define UNSIGNED_INT_BYTE_SIZE 4
@@ -72,7 +72,7 @@ enum
 	NavMeshArea_EarliestOccupyTimeFourthTeam,
 	NavMeshArea_Blocked,
 	
-// 	A* pathfinding
+	// A* pathfinding
 	NavMeshArea_Parent,
 	NavMeshArea_ParentHow,
 	NavMeshArea_CostSoFar,
@@ -227,6 +227,8 @@ float g_flNavMeshExtentHigh[2] = { LowExtent, LowExtent };
 bool g_bNavMeshBuilt = false;
 
 char g_sGameDir[64];
+
+g_EngineVersion;
 
 #define TF2C_MAGIC 0x43324654
 
@@ -428,8 +430,8 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("NavSpotOrder_GetHidingSpot", Native_NavSpotOrderGetHidingSpot);
 	CreateNative("NavSpotOrder_GetParametricDistance", Native_NavSpotOrderGetParametricDistance);
 
-	EngineVersion engine = GetEngineVersion();
-	switch (engine)
+	g_EngineVersion = GetEngineVersion();
+	switch (g_EngineVersion)
 	{
 		case Engine_CSGO, Engine_CSS:
 		{
@@ -444,7 +446,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 		default:
 		{
 			bool isTF2SDK = false;
-			if (engine == Engine_TF2 || (engine == Engine_SDK2013 && FileExists("resource/tf.ttf")))
+			if (g_EngineVersion == Engine_TF2 || (g_EngineVersion == Engine_SDK2013 && FileExists("resource/tf.ttf")))
 			{
 				isTF2SDK = true;
 			}
@@ -499,8 +501,8 @@ public void OnPluginStart()
 
 	g_hNavMeshPostLoadForward = new GlobalForward("OnNavMeshLoaded", ET_Ignore, Param_Cell);
 
-	EngineVersion engine = GetEngineVersion();
-	switch (engine)
+	g_EngineVersion = GetEngineVersion();
+	switch (g_EngineVersion)
 	{
 		case Engine_CSGO, Engine_CSS:
 		{
@@ -516,10 +518,11 @@ public void OnMapStart()
 {
 	NavMeshDestroy();
 
-	char sMap[256];
+	char sMap[96], sMapDisplayName[64];
 	GetCurrentMap(sMap, sizeof(sMap));
+	GetMapDisplayName(sMap, sMapDisplayName, sizeof(sMapDisplayName));
 	
-	g_bNavMeshBuilt = NavMeshLoad(sMap);
+	g_bNavMeshBuilt = NavMeshLoad(sMapDisplayName);
 }
 
 public void Event_NavAreaBlocked(Event event, const char[] name, bool dB)
@@ -1181,7 +1184,7 @@ bool NavMeshLoad(const char[] sMapName)
 	g_AreaLadderConnectionsListStartIndex = 0;
 	g_AreaVisibleAreasListStartIndex = 0;
 
-	switch (GetEngineVersion())
+	switch (g_EngineVersion)
 	{
 		case Engine_CSGO, Engine_CSS:
 		{
@@ -1209,7 +1212,7 @@ bool NavMeshLoad(const char[] sMapName)
 		// Try finding the file ourselves.
 		new bool:bFound = false;
 		
-		switch (GetEngineVersion())
+		switch (g_EngineVersion)
 		{
 			case Engine_CSGO:
 			{
@@ -1700,7 +1703,7 @@ bool NavMeshLoad(const char[] sMapName)
 				
 				if (iNavVersion >= 16)
 				{
-					switch (GetEngineVersion())
+					switch (g_EngineVersion)
 					{
 						case Engine_Left4Dead2:
 						{
@@ -1942,6 +1945,8 @@ bool NavMeshLoad(const char[] sMapName)
 
 	delete hIncomingConnectionsArray;
 
+	g_bNavMeshBuilt = true;
+
 	NavMeshPostLoad(true);
 
 	return true;
@@ -2038,7 +2043,7 @@ bool NavMeshLoadCustomDataPreArea(File hFile, int iNavVersion, int iNavSubVersio
 {
 	g_bLegacyTF2C = false;
 	
-	switch (GetEngineVersion())
+	switch (g_EngineVersion)
 	{
 		// Insert other game-specific data stored in the mesh here.
 
@@ -2096,7 +2101,7 @@ bool NavMeshLoadCustomDataPreArea(File hFile, int iNavVersion, int iNavSubVersio
 // Loads game-specific custom data.
 bool NavMeshLoadAreaCustomData(File hFile, int iAreaIndex, int iNavVersion, int iNavSubVersion)
 {
-	switch (GetEngineVersion())
+	switch (g_EngineVersion)
 	{
 		// Insert other game-specific data stored in the area here.
 
@@ -2379,7 +2384,7 @@ bool NavMeshLoadLadder(File hFile, int iLadderIndex)
 // Loads game-specific custom data.
 bool NavMeshLoadCustomData(File hFile, int iNavVersion, int iNavSubVersion)
 {
-	switch (GetEngineVersion())
+	switch (g_EngineVersion)
 	{
 		// Insert other game-specific data stored in the mesh here.
 
@@ -2424,7 +2429,7 @@ void NavMeshDestroy()
 	g_hNavMeshHidingSpotIdToIndexMap.Clear();
 	g_hNavMeshLadderIdToIndexMap.Clear();
 
-	switch (GetEngineVersion())
+	switch (g_EngineVersion)
 	{
 		case Engine_CSGO, Engine_CSS:
 		{
@@ -2437,7 +2442,7 @@ void NavMeshPostLoad(bool success)
 {
 	if (success)
 	{
-		switch (GetEngineVersion())
+		switch (g_EngineVersion)
 		{
 			case Engine_CSGO, Engine_CSS:
 			{

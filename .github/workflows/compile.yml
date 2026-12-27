@@ -1,97 +1,120 @@
-name: Compile
+name: Compile SourceMod Plugins
+permissions:
+  contents: write
 
 on:
   push:
-    branches: [master]
-    paths:
-      - "**.sp"
-      - "**.inc"
-    tags:
-      - v*
+    branches:
+      - master
+    paths-ignore:
+      - README.md
+      - LICENSE
+      - .gitignore
+      - .github/FUNDING.yml
   pull_request:
-    branches: [master]
-    paths:
-      - "**.sp"
-      - "**.inc"
+    paths-ignore:
+      - README.md
+      - LICENSE
+      - .gitignore
+      - .github/FUNDING.yml
   workflow_dispatch:
-
-permissions:
-  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: true
 
-      - name: SourceMod
+    name: Build with latest SM 1.13
+    outputs:
+      sha_short: ${{ steps.vars.outputs.sha_short }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup SourcePawn
+        uses: rumblefrog/setup-sp@master
+        with:
+          version: '1.13.x'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download dependencies
         run: |
-          wget -q "https://sm.alliedmods.net/smdrop/1.13/sourcemod-1.13.0-git7301-linux.tar.gz" -O sourcemod.tar.gz
-          tar -xf sourcemod.tar.gz
+          mkdir -p include
+          git clone --depth 1 https://github.com/caxanga334/NavBot.git
+
+          cp -R NavBot/scripting/include/. include/
 
       - name: Compile plugins
-        working-directory: ./addons/sourcemod/scripting
         run: |
+          cd addons/sourcemod/scripting
           mkdir -p build
-          ./spcomp navmesh.sp -o build/navmesh.smx
-          ./spcomp navmesh-test.sp -o build/navmesh-test.smx
-          cp include/navmesh.inc build/navmesh.inc
+          for plugin in *.sp; do
+            echo "Compiling $plugin..."
+            spcomp -iinclude "$plugin" -o "build/${plugin%.sp}.smx"
+          done
+
+      - name: Get commit SHA
+        id: vars
+        run: echo "sha_short=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: navmesh-build
-          path: addons/sourcemod/scripting/build/*
+          name: sourcepawn-navmesh-build
+          path: addons/sourcemod/scripting/build/*.smx
 
   release:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Resolve release tag
-        id: vars
+      - name: Get commit messages since last tag
+        id: commit_messages
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
-            echo "create=false" >> "$GITHUB_OUTPUT"
+          LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+          if [ -z "$LAST_TAG" ]; then
+            COMMITS=$(git log --pretty=format:"%s" )
           else
-            echo "tag=auto-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-            echo "create=true" >> "$GITHUB_OUTPUT"
+            COMMITS=$(git log "$LAST_TAG"..HEAD --pretty=format:"%s")
+          fi
+          if [ -z "$COMMITS" ]; then
+            echo "commits=No new commits." >> $GITHUB_OUTPUT
+          else
+            echo "commits=$COMMITS" >> $GITHUB_OUTPUT
           fi
 
       - name: Create and push tag
-        if: steps.vars.outputs.create == 'true'
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git tag ${{ steps.vars.outputs.tag }}
-          git push origin ${{ steps.vars.outputs.tag }}
+          git tag auto-${{ github.sha }}
+          git push origin auto-${{ github.sha }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
-          name: navmesh-build
+          name: sourcepawn-navmesh-build
           path: build
 
       - name: Create Release
+        id: create_release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.vars.outputs.tag }}
-          name: navmesh (${{ steps.vars.outputs.tag }})
+          tag_name: auto-${{ github.sha }}
+          name: SourcePawn NavMesh (${{ needs.build.outputs.sha_short }})
           body: |
-            Automated build of navmesh.
-            - navmesh.smx
-            - navmesh-test.smx
-            - navmesh.inc
-          files: |
-            build/navmesh.smx
-            build/navmesh-test.smx
-            build/navmesh.inc
+            ${{ steps.commit_messages.outputs.commits }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload Release Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/*.smx
+          tag_name: auto-${{ github.sha }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
