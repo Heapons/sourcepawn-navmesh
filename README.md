@@ -11,7 +11,7 @@ https://github.com/AnthonyIacono/War3SourceV2/tree/master/Nav
 
 ## Requirements
 
-- SourceMod 1.13.7301+
+- SourceMod 1.13+
 
 ## Game Compatibility
 

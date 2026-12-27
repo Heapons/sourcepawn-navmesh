@@ -1,7 +1,4 @@
 .vscode/
-*.inc
-!include/navmesh.inc
-
 *.smx
 *.log
 *.exe
